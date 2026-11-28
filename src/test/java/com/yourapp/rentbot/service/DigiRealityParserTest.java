@@ -59,6 +59,63 @@ class DigiRealityParserTest {
         assertThat(parser.toListingsForRegion(parsed, praha)).isEmpty();
     }
 
+    @Test
+    void sharesRssAcrossCitiesAndDoesNotRenewStaleTimestamp() throws Exception {
+        var now = new java.util.concurrent.atomic.AtomicLong(1);
+        var response = org.mockito.Mockito.mock(org.jsoup.Connection.Response.class);
+        org.mockito.Mockito.when(response.statusCode()).thenReturn(200);
+        String xml = rss(item("Pronajem bytu 2+kk, Brno",
+                "Cena: 18 500 K\u010d, Pronaj\u00edm\u00e1m sv\u016fj byt p\u0159\u00edmo jako majitel.", "https://www.digireality.cz/inzerat/test"));
+        org.mockito.Mockito.when(response.bodyAsBytes()).thenReturn(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        class Stub extends DigiRealityParser {
+            int requests;
+            Stub() { super(600_000, 21_600_000, now::get); }
+            @Override org.jsoup.Connection.Response executeRssRequest() throws java.io.IOException {
+                if (++requests > 1) throw new java.io.IOException("offline");
+                return response;
+            }
+        }
+        Stub stub = new Stub();
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(DigiRealityParser.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start(); logger.addAppender(appender);
+        try {
+            assertThat(stub.fetchListings(region("BRNO", "Brno"))).hasSize(1);
+            stub.fetchListings(region("PRAHA", "Praha"));
+            assertThat(stub.requests).isEqualTo(1);
+            now.addAndGet(600_000);
+            assertThat(stub.fetchListings(region("BRNO", "Brno"))).hasSize(1);
+            stub.fetchListings(region("PRAHA", "Praha"));
+            assertThat(stub.requests).isEqualTo(2);
+            now.addAndGet(3_000_000);
+            assertThat(stub.fetchListings(region("BRNO", "Brno"))).isEmpty();
+            assertThat(appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .filter(message -> message.contains("status=fresh"))).hasSize(1);
+            assertThat(appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage))
+                    .anyMatch(message -> message.contains("status=stale_cache"))
+                    .anyMatch(message -> message.contains("status=unavailable"));
+        } finally { logger.detachAppender(appender); appender.stop(); }
+    }
+
+    @Test
+    void sharesFailureBackoffEvenWithoutAnySuccessfulFeed() throws Exception {
+        var now = new java.util.concurrent.atomic.AtomicLong(1);
+        class Stub extends DigiRealityParser {
+            int requests;
+            Stub() { super(600_000, 21_600_000, now::get); }
+            @Override org.jsoup.Connection.Response executeRssRequest() throws java.io.IOException {
+                requests++; throw new java.io.IOException("offline");
+            }
+        }
+        Stub stub = new Stub();
+        assertThat(stub.fetchListings(region("BRNO", "Brno"))).isEmpty();
+        assertThat(stub.fetchListings(region("PRAHA", "Praha"))).isEmpty();
+        assertThat(stub.requests).isEqualTo(1);
+        now.addAndGet(120_000);
+        stub.fetchListings(region("BRNO", "Brno"));
+        assertThat(stub.requests).isEqualTo(2);
+    }
+
     private static Region region(String code, String title) {
         Region region = new Region();
         region.setCode(code);

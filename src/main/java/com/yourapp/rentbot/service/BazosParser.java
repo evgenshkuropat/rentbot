@@ -352,13 +352,14 @@ public class BazosParser {
         return normalized.substring(0, maxLength) + "...";
     }
 
-    private List<String> buildUrls(Region region) {
+    List<String> buildUrls(Region region) {
 
         if (region == null || region.getCode() == null) {
             return List.of();
         }
 
-        String code = region.getCode().toUpperCase();
+        String code = region.getCode().toUpperCase(java.util.Locale.ROOT);
+        if ("JABLONEC".equals(code)) code = "JABLONEC_NAD_NISOU";
 
         List<String> zipCodes = REGION_ZIPCODES.get(code);
 
@@ -1086,7 +1087,7 @@ public class BazosParser {
                     "69611", "69662"
             )),
 
-            Map.entry("JABLONEC", List.of(
+            Map.entry("JABLONEC_NAD_NISOU", List.of(
                     "46601", "46602",
                     "46822", "46841"
             )),

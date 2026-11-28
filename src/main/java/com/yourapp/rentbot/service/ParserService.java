@@ -213,7 +213,7 @@ public class ParserService {
 
         if (digiRealityEnabled) {
             try {
-                List<ListingDto> digiReality = sourceCache.get("digireality:" + regionKey, () -> digiRealityParser.fetchListings(region));
+                List<ListingDto> digiReality = digiRealityParser.fetchListings(region);
                 digirealityRaw = digiReality.size();
                 all.addAll(digiReality);
             } catch (Exception e) {

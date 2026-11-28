@@ -18,6 +18,10 @@ final class SourceRequestGate {
     SourceRequestGate(String source) { this(source, System::currentTimeMillis); }
     SourceRequestGate(String source, LongSupplier clock) { this.source = source; this.clock = clock; }
 
+    synchronized long remainingMillis() {
+        return Math.max(0, blockedUntil - clock.getAsLong());
+    }
+
     synchronized void check() throws IOException {
         if (clock.getAsLong() < blockedUntil) throw new IOException(source + " requests paused");
     }

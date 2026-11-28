@@ -26,7 +26,9 @@ import java.util.regex.Pattern;
 
 @Service
 public class DigiRealityParser {
-    private final SourceRequestGate requestGate = new SourceRequestGate("DigiRealityParser");
+    private final SourceRequestGate requestGate;
+    private final java.util.function.LongSupplier clock;
+    private static final long MAX_STALE_MS = Duration.ofHours(1).toMillis();
 
     private static final Logger log = LoggerFactory.getLogger(DigiRealityParser.class);
 
@@ -88,6 +90,12 @@ public class DigiRealityParser {
             long cacheTtlMillis,
             @Value("${rentbot.digireality.rate-limit-pause-ms:${RENTBOT_DIGIREALITY_RATE_LIMIT_PAUSE_MS:21600000}}")
             long rateLimitPauseMillis) {
+        this(cacheTtlMillis, rateLimitPauseMillis, System::currentTimeMillis);
+    }
+
+    DigiRealityParser(long cacheTtlMillis, long rateLimitPauseMillis, java.util.function.LongSupplier clock) {
+        this.clock = clock;
+        this.requestGate = new SourceRequestGate("DigiRealityParser", clock);
         this.cacheTtlMillis = Math.max(Duration.ofMinutes(1).toMillis(), cacheTtlMillis);
         this.rateLimitPauseMillis = Math.max(Duration.ofMinutes(10).toMillis(), rateLimitPauseMillis);
     }
@@ -203,38 +211,20 @@ public class DigiRealityParser {
     }
 
     private List<RssListing> loadListings() throws IOException {
-        long now = System.currentTimeMillis();
-        CacheEntry current = cache;
-        if (isRateLimited(now)) {
-            return current.listings();
-        }
-        if (current.loadedAtMillis() > 0 && now - current.loadedAtMillis() < cacheTtlMillis) {
-            return current.listings();
-        }
-
+        // The feed is global: share one refresh, including failures, across every region.
         synchronized (cacheLock) {
-            current = cache;
-            now = System.currentTimeMillis();
-            if (isRateLimited(now)) {
-                return current.listings();
+            CacheEntry current = cache;
+            long now = clock.getAsLong();
+            long remaining = Math.max(rateLimitedUntilMillis - now, requestGate.remainingMillis());
+            if (remaining > 0) {
+                return cachedFallback(current, now, requestGate.remainingMillis() > 0 ? "paused" : "retry_backoff", remaining);
             }
             if (current.loadedAtMillis() > 0 && now - current.loadedAtMillis() < cacheTtlMillis) {
+                log.debug("DigiReality RSS status=cache_hit count={} ageSeconds={}", current.listings().size(), (now - current.loadedAtMillis()) / 1000);
                 return current.listings();
             }
-
             try {
-                var response = requestGate.execute(Jsoup.connect(RSS_URL)
-                        .userAgent("Mozilla/5.0 (compatible; RentBot/1.0; +https://t.me/)")
-                        .header("Accept", "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8")
-                        .timeout(15_000)
-                        .ignoreContentType(true)
-                        .ignoreHttpErrors(true), rateLimitPauseMillis);
-
-                if (response.statusCode() == 429) {
-                    rateLimitedUntilMillis = now + rateLimitPauseMillis;
-                    log.warn("DigiReality RSS HTTP 429; requests paused for {} minutes and stale cache will be used", rateLimitPauseMillis / 60_000);
-                    return current.listings();
-                }
+                var response = executeRssRequest();
                 if (response.statusCode() < 200 || response.statusCode() >= 300) {
                     throw new IOException("DigiReality RSS HTTP " + response.statusCode());
                 }
@@ -242,7 +232,8 @@ public class DigiRealityParser {
                 String xml = new String(response.bodyAsBytes(), StandardCharsets.UTF_8);
                 ParseResult parseResult = parseRssWithDiagnostics(xml);
                 List<RssListing> parsed = parseResult.listings();
-                cache = new CacheEntry(parsed, now);
+                cache = new CacheEntry(parsed, clock.getAsLong());
+                log.info("DigiReality RSS status=fresh count={} loadedAtMillis={}", parsed.size(), cache.loadedAtMillis());
                 rateLimitedUntilMillis = 0L;
                 ParseDiagnostics d = parseResult.diagnostics();
                 log.info(
@@ -264,17 +255,28 @@ public class DigiRealityParser {
                 );
                 return parsed;
             } catch (IOException e) {
-                if (current.loadedAtMillis() > 0) {
-                    log.warn("DigiReality RSS refresh failed; using stale cache: {}", e.getMessage());
-                    return current.listings();
-                }
-                throw e;
+                long failedAt = clock.getAsLong();
+                long pause = Math.max(120_000L, requestGate.remainingMillis());
+                rateLimitedUntilMillis = failedAt + pause;
+                log.warn("DigiReality RSS refresh failed errorType={} retrySeconds={}", e.getClass().getSimpleName(), pause / 1000);
+                return cachedFallback(current, failedAt, "refresh_failed", pause);
             }
         }
     }
 
-    private boolean isRateLimited(long now) {
-        return now < rateLimitedUntilMillis;
+    private List<RssListing> cachedFallback(CacheEntry entry, long now, String reason, long remaining) {
+        boolean usable = entry.loadedAtMillis() > 0 && now - entry.loadedAtMillis() < MAX_STALE_MS;
+        log.info("DigiReality RSS status={} reason={} count={} ageSeconds={} retrySeconds={}",
+                usable ? "stale_cache" : "unavailable", reason, usable ? entry.listings().size() : 0,
+                entry.loadedAtMillis() > 0 ? (now - entry.loadedAtMillis()) / 1000 : -1, (remaining + 999) / 1000);
+        return usable ? entry.listings() : List.of();
+    }
+
+    org.jsoup.Connection.Response executeRssRequest() throws IOException {
+        return requestGate.execute(Jsoup.connect(RSS_URL)
+                .userAgent("Mozilla/5.0 (compatible; RentBot/1.0; +https://t.me/)")
+                .header("Accept", "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8")
+                .timeout(15_000).ignoreContentType(true).ignoreHttpErrors(true), rateLimitPauseMillis);
     }
 
     private boolean isRentalApartment(String text) {
