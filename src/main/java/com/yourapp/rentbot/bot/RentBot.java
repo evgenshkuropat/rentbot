@@ -970,7 +970,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             UserFilter f = flowService.getOrCreate(userId);
 
             if (!f.isOnboarded()) {
-                sendAutumnBanner(chatId);
+                sendWinterBanner(chatId);
             }
 
             send(chatId, msg(userId, "menu.pinned"), Keyboards.persistentNavKeyboard(lang));
@@ -2934,18 +2934,18 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         telegramClient.execute(b.build());
     }
 
-    private void sendAutumnBanner(long chatId) {
-        try (InputStream image = getClass().getResourceAsStream("/images/autumn-prague-banner.png")) {
+    private void sendWinterBanner(long chatId) {
+        try (InputStream image = getClass().getResourceAsStream("/images/winter-prague-banner.png")) {
             if (image == null) {
-                log.warn("Autumn banner resource is missing");
+                log.warn("Winter banner resource is missing");
                 return;
             }
             telegramClient.execute(SendPhoto.builder()
                     .chatId(chatId)
-                    .photo(new InputFile(image, "autumn-prague-banner.png"))
+                    .photo(new InputFile(image, "winter-prague-banner.png"))
                     .build());
         } catch (Exception e) {
-            log.warn("Could not send autumn banner", e);
+            log.warn("Could not send winter banner", e);
         }
     }
 
