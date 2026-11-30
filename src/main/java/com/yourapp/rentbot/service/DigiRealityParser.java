@@ -86,7 +86,7 @@ public class DigiRealityParser {
 
     @Autowired
     public DigiRealityParser(
-            @Value("${rentbot.digireality.cache-ttl-ms:${RENTBOT_DIGIREALITY_CACHE_TTL_MS:600000}}")
+            @Value("${rentbot.digireality.cache-ttl-ms:${RENTBOT_DIGIREALITY_CACHE_TTL_MS:3600000}}")
             long cacheTtlMillis,
             @Value("${rentbot.digireality.rate-limit-pause-ms:${RENTBOT_DIGIREALITY_RATE_LIMIT_PAUSE_MS:21600000}}")
             long rateLimitPauseMillis) {
