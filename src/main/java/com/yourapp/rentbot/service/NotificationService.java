@@ -27,11 +27,23 @@ public class NotificationService {
     private final ListingCacheService listingCacheService;
     private final RealFreeParser realFreeParser;
 
+    private static final long FAILED_PHOTO_TTL_MS = 30 * 60 * 1000L;
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> failedPhotoUrls = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.function.LongSupplier clock;
+
+    @org.springframework.beans.factory.annotation.Autowired
     public NotificationService(TelegramClient telegramClient,
                                SentLogRepo sentLogRepo,
                                UserFilterRepo userFilterRepo,
                                ListingCacheService listingCacheService,
                                RealFreeParser realFreeParser) {
+        this(telegramClient, sentLogRepo, userFilterRepo, listingCacheService, realFreeParser, System::currentTimeMillis);
+    }
+
+    NotificationService(TelegramClient telegramClient, SentLogRepo sentLogRepo, UserFilterRepo userFilterRepo,
+                        ListingCacheService listingCacheService, RealFreeParser realFreeParser,
+                        java.util.function.LongSupplier clock) {
+        this.clock = clock;
         this.telegramClient = telegramClient;
         this.sentLogRepo = sentLogRepo;
         this.userFilterRepo = userFilterRepo;
@@ -89,7 +101,7 @@ public class NotificationService {
         String link = safeUrl(listing.link());
 
         try {
-            if (hasUsablePhotoUrl(listing.photoUrl())) {
+            if (hasUsablePhotoUrl(listing.photoUrl()) && !isFailedPhotoCached(listing.photoUrl())) {
                 try {
                     telegramClient.execute(
                             SendPhoto.builder()
@@ -111,7 +123,12 @@ public class NotificationService {
                         return false;
                     }
 
-                    log.warn("Listing photo send failed, falling back to text: link={}", listing.link(), e);
+                    if (isPhotoDownloadFailure(msg)) {
+                        rememberFailedPhoto(listing.photoUrl());
+                        log.warn("Listing photo unavailable, cached for 30 minutes; falling back to text: link={}", listing.link());
+                    } else {
+                        log.warn("Listing photo send failed, falling back to text: link={}", listing.link(), e);
+                    }
                 } catch (Exception e) {
                     log.warn("Unexpected listing photo send failure, falling back to text: link={}", listing.link(), e);
                 }
@@ -191,6 +208,30 @@ public class NotificationService {
         user.setActive(false);
         userFilterRepo.save(user);
         log.info("User blocked bot, subscription disabled: {}", chatId);
+    }
+
+    private boolean isFailedPhotoCached(String url) {
+        Long until = failedPhotoUrls.get(url);
+        if (until == null) return false;
+        if (clock.getAsLong() < until) return true;
+        failedPhotoUrls.remove(url, until);
+        return false;
+    }
+
+    private void rememberFailedPhoto(String url) {
+        long now = clock.getAsLong();
+        failedPhotoUrls.entrySet().removeIf(entry -> entry.getValue() <= now);
+        // Bound memory even when many different image URLs fail.
+        if (failedPhotoUrls.size() >= 2048) failedPhotoUrls.clear();
+        failedPhotoUrls.put(url, now + FAILED_PHOTO_TTL_MS);
+    }
+
+    private boolean isPhotoDownloadFailure(String message) {
+        if (message == null) return false;
+        String lower = message.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("failed to get http url content")
+                || lower.contains("wrong type of the web page content")
+                || lower.contains("wrong file identifier/http url specified");
     }
 
     private boolean hasUsablePhotoUrl(String photoUrl) {

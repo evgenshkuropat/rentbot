@@ -23,7 +23,8 @@ final class SourceRequestGate {
     }
 
     synchronized void check() throws IOException {
-        if (clock.getAsLong() < blockedUntil) throw new IOException(source + " requests paused");
+        long remaining = remainingMillis();
+        if (remaining > 0) throw new IOException(source + " requests paused reason=http_cooldown remainingSeconds=" + (remaining + 999) / 1000);
     }
 
     synchronized void observe(int status, String retryAfter) {

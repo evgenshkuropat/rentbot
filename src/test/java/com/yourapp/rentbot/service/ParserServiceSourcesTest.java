@@ -86,6 +86,22 @@ class ParserServiceSourcesTest {
         verify(owners, times(2)).fetchApprovedListings(filter.getRegion());
     }
 
+    @Test
+    void logsBazosBudgetReasonInsteadOfAnUnexplainedPause() throws Exception {
+        when(bazos.isRateLimitedForCurrentCycle()).thenReturn(true);
+        when(bazos.currentSkipReason()).thenReturn("request_budget_exhausted_current_cycle");
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(ParserService.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start(); logger.addAppender(appender);
+        try {
+            service(false, false).fetchListingsForFilter(filter("PRAHA", "Praha"));
+            assertThat(appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage))
+                    .anyMatch(message -> message.contains("reason=request_budget_exhausted_current_cycle")
+                            && message.contains("cooldownRemainingSeconds=0"));
+            verify(bazos, never()).fetchListings(any());
+        } finally { logger.detachAppender(appender); appender.stop(); }
+    }
+
     private ParserService service(boolean idnesEnabled, boolean realfreeEnabled) {
         return new ParserService(sreality, idnes, realfree, bezrealitky, bazos, digi, owners,
                 users, premium, idnesEnabled, true, realfreeEnabled);

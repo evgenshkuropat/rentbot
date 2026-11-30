@@ -223,7 +223,12 @@ public class ParserService {
 
         try {
             List<ListingDto> bazos = sourceCache.get("bazos:" + regionKey, () -> {
-                if (bazosParser.isRateLimitedForCurrentCycle()) throw new IOException("Bazos requests paused");
+                if (bazosParser.isRateLimitedForCurrentCycle()) {
+                    String reason = bazosParser.currentSkipReason();
+                    long remaining = bazosParser.currentSkipRemainingSeconds();
+                    log.info("Bazos skipped region={} reason={} cooldownRemainingSeconds={}", regionTitle(region), reason, remaining);
+                    throw new IOException("Bazos requests paused reason=" + reason + " cooldownRemainingSeconds=" + remaining);
+                }
                 return bazosParser.fetchListings(region);
             });
             bazosRaw = bazos.size();

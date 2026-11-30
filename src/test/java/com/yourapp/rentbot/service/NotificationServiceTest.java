@@ -92,6 +92,58 @@ class NotificationServiceTest {
         verifyNoInteractions(realFreeParser, telegramClient);
     }
 
+    @Test
+    void cachesPhotoDownloadFailureAcrossUsersAndRetriesAfterExpiry() throws Exception {
+        var now = new java.util.concurrent.atomic.AtomicLong(1);
+        NotificationService service = new NotificationService(telegramClient, sentLogRepo, userFilterRepo,
+                listingCacheService, realFreeParser, now::get);
+        var row = photoListing("https://images.example/flat.jpg");
+        when(listingCacheService.put(any())).thenReturn("token");
+        when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class)))
+                .thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("[400] Bad Request: failed to get HTTP URL content"));
+        assertThat(service.sendIfNotSent(activeUser(201), row)).isTrue();
+        assertThat(service.sendIfNotSent(activeUser(202), row)).isTrue();
+        verify(telegramClient, org.mockito.Mockito.times(1)).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
+        verify(telegramClient, org.mockito.Mockito.times(2)).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class));
+        verify(sentLogRepo, org.mockito.Mockito.times(2)).save(any(com.yourapp.rentbot.domain.SentLog.class));
+        now.addAndGet(30 * 60 * 1000L);
+        assertThat(service.sendIfNotSent(activeUser(203), row)).isTrue();
+        verify(telegramClient, org.mockito.Mockito.times(2)).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
+    }
+
+    @Test
+    void doesNotCacheUnrelatedTelegramErrorsOrMarkFailedTextAsSent() throws Exception {
+        var service = service();
+        var row = photoListing("https://images.example/flat.jpg");
+        when(listingCacheService.put(any())).thenReturn("token");
+        when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class)))
+                .thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("[429] Too Many Requests"));
+        when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class)))
+                .thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("Connection failed"));
+        assertThat(service.sendIfNotSent(activeUser(204), row)).isFalse();
+        assertThat(service.sendIfNotSent(activeUser(205), row)).isFalse();
+        verify(telegramClient, org.mockito.Mockito.times(2)).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
+        verify(sentLogRepo, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void blockedUserDoesNotPoisonPhotoForOtherUsers() throws Exception {
+        var service = service();
+        var row = photoListing("https://images.example/flat.jpg");
+        when(listingCacheService.put(any())).thenReturn("token");
+        when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class)))
+                .thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("Forbidden: bot was blocked by the user"))
+                .thenReturn(null);
+        assertThat(service.sendIfNotSent(activeUser(206), row)).isFalse();
+        assertThat(service.sendIfNotSent(activeUser(207), row)).isTrue();
+        verify(telegramClient, org.mockito.Mockito.times(2)).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
+        verify(telegramClient, org.mockito.Mockito.never()).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class));
+    }
+
+    private static ListingDto photoListing(String photo) {
+        return new ListingDto("Byt", 15000, "https://example.test/flat", "2+kk", "Praha", photo, "Bezrealitky", null);
+    }
+
     private static ListingDto realFreeListing() {
         return new ListingDto("Byt 2+kk", 15000, "https://realfree.cz/inzerat/flat", "2+kk", "Praha", "", "RealFree", null);
     }
