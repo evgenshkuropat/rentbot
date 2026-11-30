@@ -27,18 +27,6 @@ public class ParserService {
 
     private static final Logger log = LoggerFactory.getLogger(ParserService.class);
 
-    private static final Set<String> ADDRESS_STOP_WORDS = Set.of(
-            "www", "http", "https", "cz", "detail", "reality", "sreality", "idnes",
-            "pronajem", "pronajmu", "nabidka", "byt", "bytu", "kk", "m2", "kc", "mesic", "mesicne",
-            "okres", "kraj", "ulice", "ul", "cena", "dispozice", "plocha",
-            "stredocesky", "jihomoravsky", "moravskoslezsky", "olomoucky", "zlinsky",
-            "pardubicky", "kralovehradecky", "liberecky", "plzensky", "ustecky",
-            "vysocina", "jihocesky", "karlovarsky",
-            "kolin", "praha", "brno", "ostrava", "plzen", "liberec", "olomouc", "zlin",
-            "pardubice", "jihlava", "kladno", "nymburk", "tabor", "cheb", "most",
-            "iv", "iii", "ii", "i"
-    );
-
     private final SrealityParser srealityParser;
     private final IdnesParser idnesParser;
     private final RealFreeParser realFreeParser;
@@ -252,8 +240,11 @@ public class ParserService {
         all = dedupeByLink(all);
         int afterDedupeByLink = all.size();
 
+        int realfreeAfterLink = ListingSourceCounts.from(all).realfree();
         all = dedupeBySignature(all);
         int afterDedupeBySignature = all.size();
+        log.info("RealFree pipeline region={} raw={} afterLink={} afterSignature={}", regionTitle(region),
+                realfreeRaw, realfreeAfterLink, ListingSourceCounts.from(all).realfree());
 
         lastRunStats.set(new ParserRunStats(srealityRaw, idnesRaw, bezrealitkyRaw, bazosRaw,
                 digirealityRaw, afterDedupeByLink, afterDedupeBySignature, realfreeRaw,
@@ -287,7 +278,6 @@ public class ParserService {
         Integer maxPrice = filter.getMaxPrice();
         String groupCode = regionGroup == null ? null : regionGroup.getCode();
 
-        logFilterDiagnosticsBySource(all, filter, regionTitle, regionCode, needLayout, maxPrice, groupCode);
 
         List<ListingDto> filteredBase = all.stream()
                 .filter(x -> needLayout == null || layoutMatches(needLayout, x.layout()))
@@ -299,6 +289,12 @@ public class ParserService {
                 .toList();
 
         List<ListingDto> filtered = diversifyBySource(filteredBase, 4, 20);
+        logFilterDiagnosticsBySource(all, filter, regionTitle, regionCode, needLayout, maxPrice, groupCode);
+        if (ListingSourceCounts.from(all).realfree() > 0) {
+            log.info("RealFree selection user={} region={} group={} input={} afterFilters={} afterDiversify={}",
+                    filter.getTelegramUserId(), regionTitle, groupCode, ListingSourceCounts.from(all).realfree(),
+                    ListingSourceCounts.from(filteredBase).realfree(), ListingSourceCounts.from(filtered).realfree());
+        }
         return new FilterResult(filtered, lastRunStats.get().withFilterCounts(
                 ListingSourceCounts.from(filteredBase), ListingSourceCounts.from(filtered)));
     }
@@ -363,7 +359,13 @@ public class ParserService {
             diagnostics.passed++;
         }
 
-        diagnosticsBySource.forEach((source, d) -> log.debug(
+        diagnosticsBySource.forEach((source, d) -> {
+            if ("RealFree".equalsIgnoreCase(OwnerSignalDetector.visibleSource(source))) {
+                log.info("RealFree filters user={} region={} input={} passed={} rejectedLayout={} rejectedMaxPrice={} rejectedCity={} rejectedDistrict={} rejectedMinPrice={}",
+                        filter.getTelegramUserId(), regionTitle, d.total, d.passed, d.rejectedLayout, d.rejectedMaxPrice,
+                        d.rejectedRegion, d.rejectedRegionGroup, d.rejectedMinPrice);
+            }
+            log.debug(
                 "Filter diagnostics user={} source={} region={} group={} needLayout={} maxPrice={} "
                         + "total={} passed={} rejectedLayout={} rejectedMaxPrice={} rejectedRegion={} "
                         + "rejectedRegionGroup={} rejectedMinPrice={} zeroPrice={} blankLocality={} firstRejectedRegion={}",
@@ -383,7 +385,8 @@ public class ParserService {
                 d.zeroPrice,
                 d.blankLocality,
                 d.firstRejectedRegionSample
-        ));
+            );
+        });
     }
 
     private static class FilterDiagnostics {
@@ -444,45 +447,42 @@ public class ParserService {
         return new ArrayList<>(map.values());
     }
 
-    private List<ListingDto> dedupeBySignature(List<ListingDto> input) {
-        Map<String, ListingDto> map = new LinkedHashMap<>();
-        Map<String, String> addressPriceKeys = new LinkedHashMap<>();
-
+    List<ListingDto> dedupeBySignature(List<ListingDto> input) {
+        Map<String, ListingDto> unique = new LinkedHashMap<>();
         for (ListingDto dto : input) {
             if (dto == null) continue;
-
-            String layout = normalizeLayout(dto.layout());
-            int price = dto.priceCzk();
-            String addressCore = extractAddressCore(dto);
-
-            if (addressCore == null || addressCore.isBlank() || price <= 0) {
-                String fallbackKey = "LINK:" + (dto.link() == null ? "" : dto.link());
-                map.putIfAbsent(fallbackKey, dto);
-                continue;
-            }
-
-            String addressPriceKey = price + "|" + addressCore;
-            String key = layout == null
-                    ? "ADDRESS:" + addressPriceKey
-                    : "LAYOUT:" + layout + "|" + addressPriceKey;
-
-            String existingKey = addressPriceKeys.get(addressPriceKey);
-            if (existingKey != null) {
-                key = existingKey;
-            } else {
-                addressPriceKeys.put(addressPriceKey, key);
-            }
-
-            ListingDto existing = map.get(key);
-
-            if (existing == null) {
-                map.put(key, dto);
-            } else {
-                map.put(key, pickBetterListing(existing, dto));
-            }
+            String signature = conservativeSignature(dto);
+            String key = signature == null ? "LINK:" + dto.link() : "FLAT:" + signature;
+            unique.merge(key, dto, this::pickBetterListing);
         }
+        return new ArrayList<>(unique.values());
+    }
 
-        return new ArrayList<>(map.values());
+    private String conservativeSignature(ListingDto dto) {
+        if (dto.locality() == null || dto.priceCzk() <= 0) return null;
+        String layout = normalizeLayout(dto.layout());
+        if (layout == null) return null;
+        String address = java.text.Normalizer.normalize(dto.locality(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").replaceAll("\\p{Cf}", "")
+                .toLowerCase(java.util.Locale.ROOT).replaceAll("[\\p{Z}\\s]+", " ").trim();
+        // Require a street AND house number, plus a separate city/address component.
+        // City-only, street-only and unknown-layout ads retain their own URLs.
+        String[] parts = address.split(",");
+        if (parts.length < 2) return null;
+        boolean numberedStreet = false;
+        for (String part : parts) {
+            var house = java.util.regex.Pattern.compile("^([\\p{L} .'-]+?)\\s+(\\d+[a-z]?(?:/\\d+[a-z]?)?)$").matcher(part.trim());
+            if (!house.matches()) continue;
+            String name = house.group(1).trim();
+            if (SrealityParser.getDistrictId(name.toUpperCase(java.util.Locale.ROOT).replace(' ', '_')) != null) continue;
+            numberedStreet = true;
+        }
+        if (!numberedStreet) return null;
+        var area = java.util.regex.Pattern.compile("(?i)(\\d+(?:[.,]\\d+)?)\\s*m(?:2|²)\\b")
+                .matcher(dto.title() == null ? "" : dto.title());
+        if (!area.find()) return null;
+        String size = new java.math.BigDecimal(area.group(1).replace(',', '.')).stripTrailingZeros().toPlainString();
+        return address + "|" + layout + "|" + size + "|" + dto.priceCzk();
     }
 
     private boolean matchesRegionGroup(String locality, String groupCode) {
@@ -747,128 +747,6 @@ public class ParserService {
                 .replaceAll("[^a-z0-9\\s,-]", " ")
                 .replaceAll("\\s+", " ")
                 .trim();
-    }
-
-    private String extractAddressCore(ListingDto dto) {
-        String raw = combineAddressInputs(dto);
-        if (raw == null || raw.isBlank()) return null;
-
-        String normalized = normalizeLocality(raw);
-
-        normalized = normalized
-                .replaceAll("\\bnovy pronajem bytu\\b", " ")
-                .replaceAll("\\bpronajem bytu\\b", " ")
-                .replaceAll("\\bzlevneno\\b", " ")
-                .replaceAll("\\brezervovano\\b", " ")
-                .replaceAll("\\bbyt\\b", " ")
-                .replaceAll("\\bm2\\b", " ")
-                .replaceAll("\\bkc\\b", " ")
-                .replaceAll("\\bmesic\\b", " ")
-                .replaceAll("\\bmesicne\\b", " ")
-                .replaceAll("\\bdetail\\b", " ")
-                .replaceAll("\\breality\\b", " ")
-                .replaceAll("\\bidnes\\b", " ")
-                .replaceAll("\\bsreality\\b", " ")
-                .replaceAll("\\bpronajem\\b", " ")
-                .replaceAll("\\bnove\\b", " ")
-                .replaceAll("\\bnovy\\b", " ");
-
-        normalized = normalized
-                .replaceAll("\\b\\d+\\s*kk\\b", " ")
-                .replaceAll("\\b\\d+\\s*1\\b", " ")
-                .replaceAll("\\b\\d+\\+kk\\b", " ")
-                .replaceAll("\\b\\d+\\+1\\b", " ")
-                .replaceAll("\\b\\d{1,3}\\s*m\\b", " ")
-                .replaceAll("\\b\\d{1,3}\\b", " ")
-                .replaceAll("\\b\\d{4,6}\\b", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
-
-        String street = extractStreetCore(normalized);
-
-        if (street != null && !street.isBlank()) {
-            return street;
-        }
-
-        return normalized;
-    }
-
-    private String extractStreetCore(String normalized) {
-        if (normalized == null || normalized.isBlank()) return null;
-
-        String[] parts = normalized.split(",");
-
-        for (String part : parts) {
-            String candidate = cleanupAddressCandidate(part);
-            if (isStrongAddressCandidate(candidate)) {
-                return candidate;
-            }
-        }
-
-        String candidate = cleanupAddressCandidate(normalized);
-        if (isStrongAddressCandidate(candidate)) {
-            return candidate;
-        }
-
-        return null;
-    }
-
-    private String combineAddressInputs(ListingDto dto) {
-        if (dto == null) return null;
-
-        StringBuilder sb = new StringBuilder();
-        appendAddressInput(sb, dto.locality());
-        appendAddressInput(sb, dto.title());
-        appendAddressInput(sb, dto.link());
-
-        return sb.toString();
-    }
-
-    private void appendAddressInput(StringBuilder sb, String value) {
-        if (value == null || value.isBlank()) {
-            return;
-        }
-
-        if (!sb.isEmpty()) {
-            sb.append(", ");
-        }
-        sb.append(value);
-    }
-
-    private String cleanupAddressCandidate(String value) {
-        if (value == null || value.isBlank()) return "";
-
-        String normalized = value
-                .replace('-', ' ')
-                .replace('/', ' ')
-                .replaceAll("\\b[a-f0-9]{12,}\\b", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
-
-        List<String> tokens = new ArrayList<>();
-        for (String token : normalized.split("\\s+")) {
-            if (token.isBlank()) continue;
-            if (ADDRESS_STOP_WORDS.contains(token)) continue;
-            if (token.length() <= 1) continue;
-            tokens.add(token);
-        }
-
-        return String.join(" ", tokens).trim();
-    }
-
-    private boolean isStrongAddressCandidate(String candidate) {
-        if (candidate == null || candidate.isBlank()) return false;
-
-        String[] tokens = candidate.split("\\s+");
-        if (tokens.length == 0 || tokens.length > 4) return false;
-
-        for (String token : tokens) {
-            if (token.length() >= 4) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private ListingDto pickBetterListing(ListingDto a, ListingDto b) {

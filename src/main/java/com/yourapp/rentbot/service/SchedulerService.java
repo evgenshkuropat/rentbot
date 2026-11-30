@@ -113,6 +113,7 @@ public class SchedulerService {
         int totalSent = 0;
         int totalSkippedByLimit = 0;
         int parserRuns = 0;
+        int unattemptedInactive = 0, unattemptedLimitAlreadySent = 0, unattemptedProcessingError = 0;
         ListingSourceCounts aggregateBase = ListingSourceCounts.empty();
         ListingSourceCounts aggregateFinal = ListingSourceCounts.empty();
         int ownerMatches = 0;
@@ -120,6 +121,7 @@ public class SchedulerService {
 
         for (UserFilter user : users) {
             Long userId = user.getTelegramUserId();
+            int userCandidateCount = 0, userHandledCount = 0;
 
             try {
                 usersProcessed++;
@@ -180,6 +182,7 @@ public class SchedulerService {
 
                 usersWithMatches++;
                 totalCandidates += listings.size();
+                userCandidateCount = listings.size();
                 ListingSourceCounts userSources = ListingSourceCounts.from(listings);
                 aggregateFinal = aggregateFinal.plus(userSources);
                 int ownerMatchesForUser = userSources.verifiedOwner();
@@ -201,6 +204,10 @@ public class SchedulerService {
 
                 for (ListingDto listing : listings) {
                     if (!user.isActive() && !premiumUser) {
+                        int remaining = userCandidateCount - userHandledCount;
+                        unattemptedInactive += remaining;
+                        log.info("Scheduler candidates not attempted user={} reason=user_inactive count={}", userId, remaining);
+                        userHandledCount = userCandidateCount;
                         break;
                     }
 
@@ -208,12 +215,16 @@ public class SchedulerService {
                         if (!notificationService.wasAlreadySent(userId, listing.link())) {
                             totalSkippedByLimit++;
                             hasNewListingsBeyondFreeLimit = true;
+                        } else {
+                            unattemptedLimitAlreadySent++;
                         }
+                        userHandledCount++;
                         continue;
                     }
 
                     try {
                         totalSendAttempts++;
+                        userHandledCount++;
                         if (notificationService.sendIfNotSent(user, listing, premiumUser)) {
                             sentForUser++;
                             totalSent++;
@@ -235,7 +246,9 @@ public class SchedulerService {
                 }
 
             } catch (Exception e) {
-                log.error("Error processing user {}", userId, e);
+                int remaining = userCandidateCount - userHandledCount;
+                unattemptedProcessingError += remaining;
+                log.error("Error processing user {} unattemptedCandidates={}", userId, remaining, e);
             }
         }
 
@@ -253,6 +266,12 @@ public class SchedulerService {
                 aggregateBase.total(),
                 aggregateFinal.total()
         );
+
+        log.info("Scheduler candidate accounting candidates={} attempted={} unattemptedInactive={} unattemptedLimitNew={} unattemptedLimitAlreadySent={} unattemptedProcessingError={} unaccounted={}",
+                totalCandidates, totalSendAttempts, unattemptedInactive, totalSkippedByLimit,
+                unattemptedLimitAlreadySent, unattemptedProcessingError,
+                totalCandidates - totalSendAttempts - unattemptedInactive - totalSkippedByLimit
+                        - unattemptedLimitAlreadySent - unattemptedProcessingError);
 
         updateLastRunStats(
                 usersProcessed,

@@ -102,6 +102,37 @@ class ParserServiceSourcesTest {
         } finally { logger.detachAppender(appender); appender.stop(); }
     }
 
+    @Test
+    void signatureDoesNotMergeDifferentHousesLayoutsAreasOrIncompleteAddresses() {
+        ParserService parser = service(false, false);
+        var base = identityRow("1", "Praha, Dlouha 12", "2+kk", "Byt 2+kk 50 m2");
+        for (var other : List.of(
+                identityRow("2", "Praha, Dlouha 14", "2+kk", "Byt 2+kk 50 m2"),
+                identityRow("3", "Praha, Dlouha 12", "1+kk", "Byt 1+kk 50 m2"),
+                identityRow("4", "Praha, Dlouha 12", "2+kk", "Byt 2+kk 60 m2"),
+                identityRow("5", "Praha, Dlouha", "2+kk", "Byt 2+kk 50 m2"),
+                identityRow("6", "Praha, Dlouha 12", null, "Byt 50 m2"),
+                identityRow("7", "Praha, Dlouha 12", "2+kk", "Byt 2+kk"),
+                identityRow("8", "Praha, Dlouha 12/3", "2+kk", "Byt 2+kk 50 m2"))) {
+            assertThat(parser.dedupeBySignature(List.of(base, other))).hasSize(2);
+        }
+        assertThat(parser.dedupeBySignature(List.of(
+                identityRow("9", "Praha 5, Smichov", "2+kk", "Byt 50 m2"),
+                identityRow("10", "Praha 5, Smichov", "2+kk", "Byt 50 m2")))).hasSize(2);
+    }
+
+    @Test
+    void signatureMergesOnlyMatchingCompleteEvidence() {
+        ParserService parser = service(false, false);
+        var first = identityRow("1", "Praha, Dlouha 12/3", "2+kk", "Byt 50 m2");
+        var second = identityRow("2", "Praha, Dlouha 12/3", "2+kk", "Pronajem 50.0 m2");
+        assertThat(parser.dedupeBySignature(List.of(first, second))).hasSize(1);
+    }
+
+    private static ListingDto identityRow(String id, String address, String layout, String title) {
+        return new ListingDto(title, 15000, "https://example.test/" + id, layout, address, "", "RealFree", null);
+    }
+
     private ParserService service(boolean idnesEnabled, boolean realfreeEnabled) {
         return new ParserService(sreality, idnes, realfree, bezrealitky, bazos, digi, owners,
                 users, premium, idnesEnabled, true, realfreeEnabled);

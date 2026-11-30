@@ -78,6 +78,46 @@ class SchedulerStatisticsTest {
         assertThat(stats.usersWithOwnerMatches()).isEqualTo(1);
     }
 
+    @Test
+    void accountsForRemainingCandidatesWhenUserIsDeactivatedDuringDelivery() throws Exception {
+        var user = user(1);
+        var rows = rows();
+        when(users.findAllActiveFull()).thenReturn(List.of(user));
+        when(parsers.fetchListingsForFilter(user)).thenReturn(rows);
+        when(parsers.filterForScheduler(rows, user)).thenReturn(result(rows));
+        when(notifications.sendIfNotSent(eq(user), any(), eq(false))).thenAnswer(call -> { user.setActive(false); return false; });
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(SchedulerService.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start(); logger.addAppender(appender);
+        try {
+            var scheduler = scheduler(); scheduler.tick();
+            assertThat(scheduler.getLastRunStats().totalSendAttempts()).isEqualTo(1);
+            assertThat(appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage))
+                    .anyMatch(message -> message.contains("unattemptedInactive=4") && message.contains("unaccounted=0"));
+        } finally { logger.detachAppender(appender); appender.stop(); }
+    }
+
+    @Test
+    void accountsForAlreadySentCandidatesAfterLimitWithoutCountingThemAsNew() throws Exception {
+        var user = user(1);
+        var rows = new java.util.ArrayList<>(rows()); rows.add(ListingSourceCountsTest.row("Bezrealitky"));
+        when(users.findAllActiveFull()).thenReturn(List.of(user));
+        when(parsers.fetchListingsForFilter(user)).thenReturn(rows);
+        when(parsers.filterForScheduler(rows, user)).thenReturn(result(rows));
+        when(notifications.sendIfNotSent(eq(user), any(), eq(false))).thenReturn(true);
+        when(notifications.wasAlreadySent(eq(1L), any())).thenReturn(true);
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(SchedulerService.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start(); logger.addAppender(appender);
+        try {
+            var scheduler = scheduler(); scheduler.tick();
+            assertThat(scheduler.getLastRunStats().totalSendAttempts()).isEqualTo(5);
+            assertThat(scheduler.getLastRunStats().totalSkippedByLimit()).isZero();
+            assertThat(appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage))
+                    .anyMatch(message -> message.contains("unattemptedLimitAlreadySent=1") && message.contains("unaccounted=0"));
+        } finally { logger.detachAppender(appender); appender.stop(); }
+    }
+
     private SchedulerService scheduler() {
         return new SchedulerService(users, parsers, notifications, premium, offers, 5, 10);
     }
