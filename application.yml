@@ -18,9 +18,9 @@ telegram:
 
 rentbot:
   idnes:
-    # Disabled after iDNES confirmed a permanent ban of the Railway outbound IP (2026-11-26).
-    # Re-enable only after access has been restored/agreed with the site.
-    enabled: ${RENTBOT_IDNES_ENABLED:${IDNES_ENABLED:false}}
+    # Re-enabled 2026-11-30 for an access check after the 2026-11-26 Railway IP ban.
+    # Shared cache and progressive HTTP 403/429 cooldowns remain active.
+    enabled: ${RENTBOT_IDNES_ENABLED:${IDNES_ENABLED:true}}
   realfree:
     enabled: ${RENTBOT_REALFREE_ENABLED:true}
   sent-log:
