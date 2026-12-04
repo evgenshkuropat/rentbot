@@ -30,7 +30,6 @@ public class BazosParser {
     private static final String BASE_URL = "https://reality.bazos.cz";
     private final Object rateLimitLock = new Object();
     private volatile boolean rateLimitedForCurrentCycle = false;
-    private volatile long rateLimitedUntilMillis = 0;
     private volatile String rateLimitReason = "";
     private int requestsMadeThisCycle = 0;
 
@@ -111,17 +110,6 @@ public class BazosParser {
                     .referrer("https://www.google.com/")
                     .timeout(15000)
                     .ignoreHttpErrors(true), rateLimitCooldownMillis);
-
-            if (response.statusCode() == 429) {
-                markRateLimited("rate_limited_cooldown", rateLimitCooldownMillis);
-                log.warn(
-                        "Bazos rate limited region={} finalUrl={} cooldownSeconds={}. Skipping Bazos until cooldown expires.",
-                        regionTitle(region),
-                        response.url(),
-                        currentSkipRemainingSeconds()
-                );
-                break;
-            }
 
             byte[] bytes = response.bodyAsBytes();
 
@@ -224,7 +212,7 @@ public class BazosParser {
         synchronized (rateLimitLock) {
             requestsMadeThisCycle = 0;
 
-            if (isCoolingDown(System.currentTimeMillis())) {
+            if (requestGate.remainingMillis() > 0) {
                 rateLimitedForCurrentCycle = true;
                 rateLimitReason = "rate_limited_cooldown";
                 return;
@@ -232,13 +220,12 @@ public class BazosParser {
 
             rateLimitedForCurrentCycle = false;
             rateLimitReason = "";
-            rateLimitedUntilMillis = 0;
         }
     }
 
     public boolean isRateLimitedForCurrentCycle() {
         synchronized (rateLimitLock) {
-            if (isCoolingDown(System.currentTimeMillis())) {
+            if (requestGate.remainingMillis() > 0) {
                 rateLimitedForCurrentCycle = true;
                 rateLimitReason = "rate_limited_cooldown";
                 return true;
@@ -247,7 +234,6 @@ public class BazosParser {
             if ("rate_limited_cooldown".equals(rateLimitReason)) {
                 rateLimitedForCurrentCycle = false;
                 rateLimitReason = "";
-                rateLimitedUntilMillis = 0;
             }
 
             return rateLimitedForCurrentCycle;
@@ -255,7 +241,7 @@ public class BazosParser {
     }
 
     public String currentSkipReason() {
-        if (isCoolingDown(System.currentTimeMillis())) {
+        if (requestGate.remainingMillis() > 0) {
             return "rate_limited_cooldown";
         }
         if (rateLimitReason == null || rateLimitReason.isBlank()) {
@@ -265,7 +251,7 @@ public class BazosParser {
     }
 
     public long currentSkipRemainingSeconds() {
-        long remainingMillis = rateLimitedUntilMillis - System.currentTimeMillis();
+        long remainingMillis = requestGate.remainingMillis();
         if (remainingMillis <= 0) {
             return 0;
         }
@@ -274,9 +260,7 @@ public class BazosParser {
 
     private boolean reserveRequestSlot(Region region, String url) {
         synchronized (rateLimitLock) {
-            long now = System.currentTimeMillis();
-
-            if (isCoolingDown(now)) {
+            if (requestGate.remainingMillis() > 0) {
                 rateLimitedForCurrentCycle = true;
                 rateLimitReason = "rate_limited_cooldown";
                 log.debug(
@@ -304,18 +288,6 @@ public class BazosParser {
             requestsMadeThisCycle++;
             return true;
         }
-    }
-
-    private void markRateLimited(String reason, long cooldownMillis) {
-        synchronized (rateLimitLock) {
-            rateLimitedForCurrentCycle = true;
-            rateLimitReason = reason;
-            rateLimitedUntilMillis = System.currentTimeMillis() + Math.max(60_000, cooldownMillis);
-        }
-    }
-
-    private boolean isCoolingDown(long now) {
-        return rateLimitedUntilMillis > now;
     }
 
     private void pauseBetweenRequests() throws IOException {

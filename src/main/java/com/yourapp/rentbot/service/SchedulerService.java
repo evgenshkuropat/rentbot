@@ -104,6 +104,16 @@ public class SchedulerService {
         users.sort(Comparator.comparing(premiumService::isActive).reversed());
         log.info("Scheduler: checking {} users; premium users are processed first", users.size());
 
+        List<Region> bazosRegions = new ArrayList<>();
+        for (UserFilter user : users) {
+            if (user.isActive()) bazosRegions.add(user.getRegion());
+            if (premiumService.isActive(user)) {
+                premiumService.findActiveSearch(user.getTelegramUserId())
+                        .ifPresent(search -> bazosRegions.add(search.getRegion()));
+            }
+        }
+        parserService.refreshBazosForRegions(bazosRegions);
+
         Map<String, List<ListingDto>> listingsCache = new HashMap<>();
 
         int usersProcessed = 0;

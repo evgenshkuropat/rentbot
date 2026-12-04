@@ -129,6 +129,30 @@ class ParserServiceSourcesTest {
         assertThat(parser.dedupeBySignature(List.of(first, second))).hasSize(1);
     }
 
+    @Test
+    void bazosQueuePrioritizesRegionsSkippedByPreviousBudgetAndSharesCache() throws Exception {
+        var first = filter("PRAHA", "Praha");
+        var second = filter("ZLIN", "Zlin");
+        var third = filter("NOVY_JICIN", "Novy Jicin");
+        var used = new java.util.concurrent.atomic.AtomicInteger();
+        when(bazos.isRateLimitedForCurrentCycle()).thenAnswer(call -> used.get() >= 1);
+        when(bazos.fetchListings(any())).thenAnswer(call -> { used.incrementAndGet(); return List.of(); });
+        ParserService parser = service(false, false);
+        var regions = List.of(first.getRegion(), second.getRegion(), third.getRegion(), first.getRegion());
+        parser.refreshBazosForRegions(regions);
+        verify(bazos).fetchListings(first.getRegion());
+        verify(bazos, never()).fetchListings(second.getRegion());
+        used.set(0);
+        parser.refreshBazosForRegions(regions);
+        verify(bazos).fetchListings(second.getRegion());
+        used.set(0);
+        parser.refreshBazosForRegions(regions);
+        verify(bazos).fetchListings(third.getRegion());
+        used.set(0);
+        parser.refreshBazosForRegions(regions);
+        verify(bazos, times(3)).fetchListings(any());
+    }
+
     private static ListingDto identityRow(String id, String address, String layout, String title) {
         return new ListingDto(title, 15000, "https://example.test/" + id, layout, address, "", "RealFree", null);
     }
