@@ -2980,9 +2980,10 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
                     WidgetMenu.label(lang, "caption"), Keyboards.persistentNavKeyboard(lang)));
             log.info("Widget menu sent user={}", userId);
         } catch (Exception e) {
-            // Do not log request objects or exception text: the HTTP client may include the bot token.
-            log.warn("Widget menu unavailable user={} errorType={}", userId, e.getClass().getSimpleName());
-            send(chatId, WidgetMenu.label(lang, "fallback"), Keyboards.persistentNavKeyboard(lang));
+            String reason = WidgetMenu.failure(e, token);
+            log.warn("Widget menu unavailable user={} {}", userId, reason);
+            send(chatId, WidgetMenu.label(lang, "fallback") + "\n\nWidget API: " + reason,
+                    Keyboards.persistentNavKeyboard(lang));
         }
     }
 

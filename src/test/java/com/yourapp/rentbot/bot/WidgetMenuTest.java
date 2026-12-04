@@ -23,6 +23,17 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class WidgetMenuTest {
+    @Test void failureIncludesApiReasonButRedactsTokensUrlsAndLineBreaks() {
+        var error = mock(org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException.class);
+        when(error.getErrorCode()).thenReturn(400);
+        when(error.getApiResponse()).thenReturn("Bad Request: widget not allowed\nhttps://api.telegram.org/bot123456:secret/sendWidget 123456:secret");
+        assertThat(WidgetMenu.failure(error, "123456:secret"))
+                .contains("code=400", "widget not allowed")
+                .doesNotContain("123456", "secret", "https://", "\n");
+        assertThat(WidgetMenu.failure(new IllegalArgumentException("secret"), "secret"))
+                .isEqualTo("errorType=IllegalArgumentException");
+    }
+
     @Test void pilotAcceptsOnlyPrivateAdminAndKnownActions() {
         assertThat(WidgetMenu.action("/widget", 42, 42, 42)).isEqualTo("open");
         assertThat(WidgetMenu.action("/start widget_search", 42, 42, 42)).isEqualTo("search");

@@ -17,6 +17,20 @@ public final class WidgetMenu {
         return ACTIONS.contains(action) ? action : null;
     }
 
+    public static String failure(Exception error, String token) {
+        if (!(error instanceof org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException api)) {
+            return "errorType=" + error.getClass().getSimpleName();
+        }
+        String description = api.getApiResponse();
+        if (description == null || description.isBlank()) description = "no_api_description";
+        if (token != null && !token.isBlank()) description = description.replace(token, "[redacted]");
+        description = description.replaceAll("https?://[^\\s]+", "[url]")
+                .replaceAll("[0-9]{5,}:[A-Za-z0-9_-]+", "[redacted]")
+                .replaceAll("[\\p{Z}\\s\\p{Cc}]+", " ").trim();
+        return "code=" + api.getErrorCode() + " description=" + description.substring(0, Math.min(240, description.length()))
+                + (api.getCause() == null ? "" : " cause=" + api.getCause().getClass().getSimpleName());
+    }
+
     public static String label(Language lang, String key) {
         String[] values = switch (key) {
             case "open" -> new String[]{"✨ Нове меню", "✨ Новое меню", "✨ Nové menu", "✨ New menu"};
