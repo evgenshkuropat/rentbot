@@ -38,7 +38,6 @@ import com.yourapp.rentbot.service.SchedulerService;
 import com.yourapp.rentbot.service.SupportMetricsService;
 import com.yourapp.rentbot.service.dto.ListingDto;
 import com.yourapp.rentbot.ui.Keyboards;
-import com.yourapp.rentbot.ui.WidgetMenu;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -102,9 +101,6 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private final PremiumViewService premiumViewService;
     private final ReactivationMetricsService reactivationMetricsService;
     private final SearchStatusMetricsService searchStatusMetricsService;
-
-    @Value("${telegram.bot.username}")
-    private String widgetBotUsername;
 
     private final String token;
     private final long adminId;
@@ -404,24 +400,10 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         String text = update.getMessage().getText().trim();
         Language lang = getUserLanguage(userId);
 
-        if (text.equalsIgnoreCase("/widget") || text.startsWith("/start widget_")) {
-            String action = WidgetMenu.action(text, chatId, userId, adminId);
-            if (action == null) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-            if (action.equals("open")) {
-                sendWidgetMenu(chatId, userId, lang);
-                return;
-            }
-            // Dispatch through the same handlers as the persistent keyboard.
-            text = switch (action) {
-                case "search" -> "🔍 Check new";
-                case "filter" -> msg(userId, "menu.my.filter");
-                case "favorites" -> msg(userId, "menu.favorites");
-                case "premium" -> "💎 Premium";
-                default -> "/menu";
-            };
+        // Old pilot entry points keep leading back to the supported menu.
+        if (text.equalsIgnoreCase("/widget") || text.equalsIgnoreCase("/app")) {
+            send(chatId, msg(userId, "menu.title"), Keyboards.persistentNavKeyboard(lang));
+            return;
         }
 
         if (text.equalsIgnoreCase("/add_owner_listing")) {
@@ -987,14 +969,6 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         if (text.equalsIgnoreCase("/menu")) {
             send(chatId, msg(userId, "menu.title"), Keyboards.persistentNavKeyboard(lang));
-            if (chatId == userId && userId == adminId) {
-                var button = org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton.builder()
-                        .text(WidgetMenu.label(lang, "open")).callbackData("WIDGET:OPEN").build();
-                var row = new org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow(button);
-                send(chatId, WidgetMenu.label(lang, "open"),
-                        org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup.builder()
-                                .keyboard(List.of(row)).build());
-            }
             return;
         }
 
@@ -1311,10 +1285,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         if ("WIDGET:OPEN".equals(data)) {
             answerCallback(callbackId);
-            if (chatId == userId && userId == adminId) sendWidgetMenu(chatId, userId, getUserLanguage(userId));
+            send(chatId, msg(userId, "menu.title"), Keyboards.persistentNavKeyboard(getUserLanguage(userId)));
             return;
         }
-
 
         boolean favoriteAddCallback = data.startsWith("FAV:ADD:");
 
@@ -2971,20 +2944,6 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         }
 
         telegramClient.execute(b.build());
-    }
-
-    private void sendWidgetMenu(long chatId, long userId, Language lang) throws TelegramApiException {
-        UserFilter user = userFilterRepo.findFullById(userId).orElseGet(() -> flowService.getOrCreate(userId));
-        try {
-            telegramClient.execute(new SendMenuWidget(chatId, WidgetMenu.render(user, lang, widgetBotUsername),
-                    WidgetMenu.label(lang, "caption"), Keyboards.persistentNavKeyboard(lang)));
-            log.info("Widget menu sent user={}", userId);
-        } catch (Exception e) {
-            String reason = WidgetMenu.failure(e, token);
-            log.warn("Widget menu unavailable user={} {}", userId, reason);
-            send(chatId, WidgetMenu.label(lang, "fallback") + "\n\nWidget API: " + reason,
-                    Keyboards.persistentNavKeyboard(lang));
-        }
     }
 
     private void sendWinterBanner(long chatId) {
