@@ -1311,12 +1311,8 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
-        if (data.equals("PREMIUM:REQUEST")) {
-            send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
-            return;
-        }
-
-        if (data.equals("PREMIUM:PAY")) {
+        if (data.equals("PREMIUM:REQUEST") || data.equals("PREMIUM:PAY") || data.equals("PREMIUM:SEARCH_INFO")) {
+            premiumMetricsService.record(userId, PremiumEvent.Type.OPENED);
             send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
             return;
         }
@@ -2742,7 +2738,8 @@ Please verify the information yourself — the bot only shares a useful source.
 
     private void showSearches(long chatId, UserFilter user, Language lang) throws TelegramApiException {
         if (!premiumService.isActive(user)) {
-            send(chatId, flowService.pretty(user, lang), Keyboards.filterActionsKeyboard(lang));
+            send(chatId, flowService.pretty(user, lang) + "\n\n" + premiumViewService.secondSearchHint(lang),
+                    Keyboards.freeSearchActionsKeyboard(lang));
             return;
         }
 

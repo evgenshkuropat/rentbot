@@ -592,6 +592,17 @@ public class Keyboards {
                 .build();
     }
 
+    public static InlineKeyboardMarkup freeSearchActionsKeyboard(Language lang) {
+        List<InlineKeyboardRow> rows = new ArrayList<>(filterActionsKeyboard(lang).getKeyboard());
+        rows.add(new InlineKeyboardRow(button(switch (lang) {
+            case RU -> "💎 Второй поиск — подробнее";
+            case CZ -> "💎 Druhé hledání — více informací";
+            case EN -> "💎 Second search — learn more";
+            default -> "💎 Другий пошук — докладніше";
+        }, "PREMIUM:SEARCH_INFO")));
+        return InlineKeyboardMarkup.builder().keyboard(rows).build();
+    }
+
     public static InlineKeyboardMarkup stopConfirmationKeyboard(Language lang) {
         InlineKeyboardRow row = new InlineKeyboardRow();
         row.add(button(switch (lang) {

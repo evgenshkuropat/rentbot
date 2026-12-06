@@ -33,6 +33,15 @@ public class PremiumViewService {
         };
     }
 
+    public String secondSearchHint(Language lang) {
+        return switch (lang) {
+            case RU -> "💎 Нужен второй город или другой бюджет? С Premium можно настроить второй независимый поиск и сохранить текущий.";
+            case CZ -> "💎 Chcete hledat i v jiném městě nebo s jiným rozpočtem? S Premium si nastavíte druhé nezávislé hledání a zachováte současné.";
+            case EN -> "💎 Another city or a different budget? Premium lets you add a second independent search while keeping your current one.";
+            default -> "💎 Потрібне друге місто або інший бюджет? З Premium можна налаштувати другий незалежний пошук і зберегти поточний.";
+        };
+    }
+
     public String contextualOfferAfterFavorites(Language lang) {
         return switch (lang) {
             case RU -> "⭐ У вас уже несколько сохранённых вариантов. Хотите искать сразу по двум настройкам — например, в другом районе или с другим бюджетом?\n\n💎 Premium даёт второй независимый поиск, приоритетную обработку и до 10 новых уведомлений за цикл.";
