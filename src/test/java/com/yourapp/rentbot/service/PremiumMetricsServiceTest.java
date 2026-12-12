@@ -38,9 +38,13 @@ class PremiumMetricsServiceTest {
         when(users.countByPremiumUntilAfter(now)).thenReturn(9L);
         when(users.countByPremiumUntilAfterAndPremiumUntilLessThanEqual(now, expiry)).thenReturn(2L);
         when(searches.countActiveForPremiumUsers(now)).thenReturn(6L);
+        when(events.countEventsByTypeSince(PremiumEvent.Type.SECOND_SEARCH_OFFER_SHOWN, cutoff)).thenReturn(20L);
+        when(events.countDistinctUsersByTypeSince(PremiumEvent.Type.SECOND_SEARCH_OFFER_SHOWN, cutoff)).thenReturn(12L);
+        when(events.countEventsByTypeSince(PremiumEvent.Type.SECOND_SEARCH_OFFER_CLICKED, cutoff)).thenReturn(4L);
+        when(events.countDistinctUsersByTypeSince(PremiumEvent.Type.SECOND_SEARCH_OFFER_CLICKED, cutoff)).thenReturn(3L);
 
         assertThat(service.since(cutoff, now, expiry)).isEqualTo(
-                new PremiumMetricsService.PremiumMetrics(11, 8, 5, 7, 4, 3, 1, 9, 2, 6));
+                new PremiumMetricsService.PremiumMetrics(11, 8, 5, 7, 4, 3, 1, 9, 2, 6, 20, 12, 4, 3));
     }
 
     @Test

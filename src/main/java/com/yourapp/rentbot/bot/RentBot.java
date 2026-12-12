@@ -556,6 +556,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
 💎 Premium за 30 днів:
 Відкрили: %d · Контекстна пропозиція: %d / натиснули: %d
+Другий пошук — надіслано екран: %d (%d користувачів) · натиснули: %d (%d користувачів)
 Обрали оплату: %d · Подали заявку: %d
 Підтверджено: %d · Відхилено: %d
 Активний зараз: %d · Закінчується за 7 днів: %d · Другий пошук налаштовано: %d
@@ -621,6 +622,10 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                             premiumMetrics.opened(),
                             premiumMetrics.contextualOfferShown(),
                             premiumMetrics.contextualOfferClicked(),
+                            premiumMetrics.secondSearchOfferShown(),
+                            premiumMetrics.secondSearchOfferShownUsers(),
+                            premiumMetrics.secondSearchOfferClicked(),
+                            premiumMetrics.secondSearchOfferClickedUsers(),
                             premiumMetrics.paymentMethodSelected(),
                             premiumMetrics.requestSubmitted(),
                             premiumMetrics.approved(),
@@ -1313,6 +1318,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         if (data.equals("PREMIUM:REQUEST") || data.equals("PREMIUM:PAY") || data.equals("PREMIUM:SEARCH_INFO")) {
             premiumMetricsService.record(userId, PremiumEvent.Type.OPENED);
+            if (data.equals("PREMIUM:SEARCH_INFO")) {
+                premiumMetricsService.record(userId, PremiumEvent.Type.SECOND_SEARCH_OFFER_CLICKED);
+            }
             send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
             return;
         }
@@ -2740,6 +2748,7 @@ Please verify the information yourself — the bot only shares a useful source.
         if (!premiumService.isActive(user)) {
             send(chatId, flowService.pretty(user, lang) + "\n\n" + premiumViewService.secondSearchHint(lang),
                     Keyboards.freeSearchActionsKeyboard(lang));
+            premiumMetricsService.record(user.getTelegramUserId(), PremiumEvent.Type.SECOND_SEARCH_OFFER_SHOWN);
             return;
         }
 

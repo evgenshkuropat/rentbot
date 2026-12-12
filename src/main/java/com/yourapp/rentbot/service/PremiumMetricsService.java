@@ -43,7 +43,11 @@ public class PremiumMetricsService {
                 count(cutoff, PremiumEvent.Type.REJECTED),
                 users.countByPremiumUntilAfter(now),
                 users.countByPremiumUntilAfterAndPremiumUntilLessThanEqual(now, expiringBefore),
-                searches.countActiveForPremiumUsers(now)
+                searches.countActiveForPremiumUsers(now),
+                events.countEventsByTypeSince(PremiumEvent.Type.SECOND_SEARCH_OFFER_SHOWN, cutoff),
+                count(cutoff, PremiumEvent.Type.SECOND_SEARCH_OFFER_SHOWN),
+                events.countEventsByTypeSince(PremiumEvent.Type.SECOND_SEARCH_OFFER_CLICKED, cutoff),
+                count(cutoff, PremiumEvent.Type.SECOND_SEARCH_OFFER_CLICKED)
         );
     }
 
@@ -54,5 +58,7 @@ public class PremiumMetricsService {
     public record PremiumMetrics(long opened, long contextualOfferShown, long contextualOfferClicked,
                                  long paymentMethodSelected, long requestSubmitted,
                                  long approved, long rejected, long activeNow, long expiringWithin7Days,
-                                 long secondSearchConfigured) { }
+                                 long secondSearchConfigured, long secondSearchOfferShown,
+                                 long secondSearchOfferShownUsers, long secondSearchOfferClicked,
+                                 long secondSearchOfferClickedUsers) { }
 }

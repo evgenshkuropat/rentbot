@@ -13,6 +13,9 @@ public interface PremiumEventRepo extends JpaRepository<PremiumEvent, Long> {
                                                             PremiumEvent.Type type,
                                                             Instant cutoff);
 
+    @Query("select count(event) from PremiumEvent event where event.type = :type and event.createdAt >= :cutoff")
+    long countEventsByTypeSince(@Param("type") PremiumEvent.Type type, @Param("cutoff") Instant cutoff);
+
     @Query("select count(distinct event.telegramUserId) from PremiumEvent event where event.type = :type and event.createdAt >= :cutoff")
     long countDistinctUsersByTypeSince(@Param("type") PremiumEvent.Type type, @Param("cutoff") Instant cutoff);
 }

@@ -38,6 +38,8 @@ class PremiumNavigationTest {
         var client = mock(TelegramClient.class);
         var premium = mock(PremiumService.class);
         var flow = mock(FlowService.class);
+        var metrics = mock(PremiumMetricsService.class);
+        ReflectionTestUtils.setField(bot, "premiumMetricsService", metrics);
         var user = new UserFilter(); user.setTelegramUserId(42L);
         when(flow.pretty(user, Language.RU)).thenReturn("Current filter");
         ReflectionTestUtils.setField(bot, "telegramClient", client);
@@ -49,11 +51,30 @@ class PremiumNavigationTest {
         verify(client).execute(captor.capture());
         assertThat(captor.getValue().getText()).contains("Current filter", "Premium");
         assertThat(((InlineKeyboardMarkup) captor.getValue().getReplyMarkup()).getKeyboard()).hasSize(3);
-        clearInvocations(client);
+        verify(metrics).record(42L, PremiumEvent.Type.SECOND_SEARCH_OFFER_SHOWN);
+        clearInvocations(client, metrics);
         when(premium.isActive(user)).thenReturn(true);
         ReflectionTestUtils.invokeMethod(bot, "showSearches", 42L, user, Language.RU);
         verify(client).execute(captor.capture());
         assertThat(((InlineKeyboardMarkup) captor.getValue().getReplyMarkup()).getKeyboard()).hasSize(2);
+        verifyNoInteractions(metrics);
+    }
+
+    @Test void unsuccessfulScreenDeliveryDoesNotRecordAnImpression() throws Exception {
+        var bot = mock(RentBot.class, CALLS_REAL_METHODS);
+        var client = mock(TelegramClient.class);
+        var metrics = mock(PremiumMetricsService.class);
+        var flow = mock(FlowService.class);
+        var user = new UserFilter(); user.setTelegramUserId(42L);
+        ReflectionTestUtils.setField(bot, "telegramClient", client);
+        ReflectionTestUtils.setField(bot, "premiumMetricsService", metrics);
+        ReflectionTestUtils.setField(bot, "premiumService", mock(PremiumService.class));
+        ReflectionTestUtils.setField(bot, "premiumViewService", new PremiumViewService());
+        ReflectionTestUtils.setField(bot, "flowService", flow);
+        when(flow.pretty(user, Language.RU)).thenReturn("Filter");
+        when(client.execute(any(SendMessage.class))).thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("Failed"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(bot, "showSearches", 42L, user, Language.RU));
+        verifyNoInteractions(metrics);
     }
 
     @Test void everyPremiumEntryRecordsOneOpeningAndOnlyContextualButtonRecordsItsClick() throws Exception {
@@ -79,6 +100,8 @@ class PremiumNavigationTest {
             var update = new Update(); update.setCallbackQuery(callback);
             ReflectionTestUtils.invokeMethod(bot, "onCallback", update);
             verify(metrics, times(1)).record(42L, PremiumEvent.Type.OPENED);
+            verify(metrics, times(action.equals("PREMIUM:SEARCH_INFO") ? 1 : 0))
+                    .record(42L, PremiumEvent.Type.SECOND_SEARCH_OFFER_CLICKED);
             verify(metrics, times(action.equals("PREMIUM:CONTEXTUAL_OFFER") ? 1 : 0))
                     .record(42L, PremiumEvent.Type.CONTEXTUAL_OFFER_CLICKED);
         }
