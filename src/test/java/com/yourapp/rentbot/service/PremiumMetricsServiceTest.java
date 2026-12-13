@@ -22,6 +22,16 @@ class PremiumMetricsServiceTest {
     @Mock private PremiumSearchRepo searches;
 
     @Test
+    void failedAnalyticsWriteDoesNotBreakUserNavigation() {
+        org.mockito.Mockito.when(events.save(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("Rejected",
+                        new java.sql.SQLException("Check constraint", "23514")));
+        var service = new PremiumMetricsService(events, users, searches);
+        org.assertj.core.api.Assertions.assertThatCode(() -> service.record(42L, PremiumEvent.Type.SECOND_SEARCH_OFFER_SHOWN))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void buildsPremiumFunnelAndExpiryMetrics() {
         Instant now = Instant.parse("2026-09-29T10:00:00Z");
         Instant cutoff = now.minusSeconds(30L * 24 * 60 * 60);

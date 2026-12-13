@@ -25,7 +25,15 @@ public class PremiumMetricsService {
         event.setTelegramUserId(userId);
         event.setType(type);
         event.setCreatedAt(Instant.now());
-        events.save(event);
+        try {
+            events.save(event);
+        } catch (org.springframework.dao.DataAccessException e) {
+            Throwable cause = e.getMostSpecificCause();
+            String state = cause instanceof java.sql.SQLException sql ? sql.getSQLState() : "unknown";
+            org.slf4j.LoggerFactory.getLogger(getClass()).warn(
+                    "Premium event save failed user={} type={} sqlState={} errorType={}",
+                    userId, type, state, e.getClass().getSimpleName());
+        }
     }
 
     public boolean hasContextualOffer(Long userId) {
