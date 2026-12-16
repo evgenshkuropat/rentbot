@@ -394,6 +394,7 @@ public class Keyboards {
     public static InlineKeyboardMarkup premiumPaymentMethodsKeyboard(Language lang) {
         return InlineKeyboardMarkup.builder().keyboard(List.of(
                 new InlineKeyboardRow(button("💳 Raiffeisenbank", "PREMIUM:METHOD:RAIFFEISEN")),
+                new InlineKeyboardRow(button("Česká spořitelna", "PREMIUM:METHOD:CESKA_SPORITELNA")),
                 new InlineKeyboardRow(button("PrivatBank", "PREMIUM:METHOD:PRIVATBANK")),
                 new InlineKeyboardRow(button("PayPal", "PREMIUM:METHOD:PAYPAL")),
                 new InlineKeyboardRow(button("Revolut", "PREMIUM:METHOD:REVOLUT"))
@@ -418,7 +419,7 @@ public class Keyboards {
             case CZ -> "✅ Zaplatil/a jsem — aktivovat Premium";
             case EN -> "✅ I paid — activate Premium";
             default -> "✅ Я сплатив/ла — активувати Premium";
-        }, "PREMIUM:PAID:" + method.toUpperCase())));
+        }, "PREMIUM:PAID:" + ("Česká spořitelna".equals(method) ? "CESKA_SPORITELNA" : method.toUpperCase(java.util.Locale.ROOT)))));
         rows.add(new InlineKeyboardRow(button(switch (lang) {
             case RU -> "⬅️ Выбрать другой способ";
             case CZ -> "⬅️ Vybrat jiný způsob";

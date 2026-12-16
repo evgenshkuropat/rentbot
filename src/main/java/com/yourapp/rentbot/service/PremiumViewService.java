@@ -61,7 +61,13 @@ public class PremiumViewService {
     }
 
     public String paymentInstructions(Language lang, String method) {
-        String details = "RAIFFEISEN".equals(method) ? switch (lang) {
+        String details = "CESKA_SPORITELNA".equals(method) ? switch (lang) {
+            case RU -> "Переведите 99 Kč на счёт Česká spořitelna:";
+            case CZ -> "Pošlete 99 Kč na účet České spořitelny:";
+            case EN -> "Transfer 99 Kč to the Česká spořitelna account:";
+            default -> "Перекажіть 99 Kč на рахунок Česká spořitelna:";
+        } + "\n6096691033/0800\nYevhen Shkuropat\nIBAN: CZ94 0800 0000 0060 9669 1033\nBIC/SWIFT: GIBACZPX"
+                : "RAIFFEISEN".equals(method) ? switch (lang) {
             case RU -> "Откройте банковское приложение и переведите 99 Kč на счёт:\n972026002/5500";
             case CZ -> "Otevřete bankovní aplikaci a pošlete 99 Kč na účet:\n972026002/5500";
             case EN -> "Open your banking app and transfer 99 Kč to:\n972026002/5500";
@@ -111,8 +117,8 @@ public class PremiumViewService {
         case RU -> "Второй Premium-поиск ещё не настроен."; case CZ -> "Druhé Premium hledání ještě není nastaveno.";
         case EN -> "Your second Premium search is not set up yet."; default -> "Другий Premium-пошук ще не налаштований.";
     }; }
-    public boolean isPaymentMethod(String method) { return "RAIFFEISEN".equals(method) || "PRIVATBANK".equals(method) || "PAYPAL".equals(method) || "REVOLUT".equals(method); }
-    public String paymentMethodTitle(String method) { return switch (method) { case "RAIFFEISEN" -> "Raiffeisenbank"; case "PRIVATBANK" -> "PrivatBank"; case "PAYPAL" -> "PayPal"; case "REVOLUT" -> "Revolut"; default -> method; }; }
+    public boolean isPaymentMethod(String method) { return "CESKA_SPORITELNA".equals(method) || "RAIFFEISEN".equals(method) || "PRIVATBANK".equals(method) || "PAYPAL".equals(method) || "REVOLUT".equals(method); }
+    public String paymentMethodTitle(String method) { return switch (method) { case "CESKA_SPORITELNA" -> "Česká spořitelna"; case "RAIFFEISEN" -> "Raiffeisenbank"; case "PRIVATBANK" -> "PrivatBank"; case "PAYPAL" -> "PayPal"; case "REVOLUT" -> "Revolut"; default -> method; }; }
     public String paymentUrl(String method) { return switch (method) { case "PRIVATBANK" -> "https://www.privat24.ua/send/47m35"; case "PAYPAL" -> "https://www.paypal.me/YEVHENSHKUROPAT"; case "REVOLUT" -> "https://revolut.me/evzen13"; default -> null; }; }
     private String formatInstant(Instant value) { return value == null ? "—" : DATE_FORMAT.format(value); }
 }
