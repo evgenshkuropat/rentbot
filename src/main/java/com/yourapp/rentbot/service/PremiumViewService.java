@@ -66,7 +66,7 @@ public class PremiumViewService {
             case CZ -> "Pošlete 99 Kč na účet České spořitelny:";
             case EN -> "Transfer 99 Kč to the Česká spořitelna account:";
             default -> "Перекажіть 99 Kč на рахунок Česká spořitelna:";
-        } + "\n6096691033/0800\nYevhen Shkuropat\nIBAN: CZ94 0800 0000 0060 9669 1033\nBIC/SWIFT: GIBACZPX"
+        } + "\n6096691033/0800"
                 : "RAIFFEISEN".equals(method) ? switch (lang) {
             case RU -> "Откройте банковское приложение и переведите 99 Kč на счёт:\n972026002/5500";
             case CZ -> "Otevřete bankovní aplikaci a pošlete 99 Kč na účet:\n972026002/5500";

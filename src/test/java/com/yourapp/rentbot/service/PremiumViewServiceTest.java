@@ -16,8 +16,8 @@ class PremiumViewServiceTest {
         assertThat(view.paymentUrl("CESKA_SPORITELNA")).isNull();
         for (Language language : Language.values()) {
             assertThat(view.paymentInstructions(language, "CESKA_SPORITELNA"))
-                    .contains("99 Kč", "6096691033/0800", "Yevhen Shkuropat",
-                            "CZ94 0800 0000 0060 9669 1033", "GIBACZPX");
+                    .contains("99 Kč", "6096691033/0800")
+                    .doesNotContain("IBAN", "SWIFT", "GIBACZPX");
             assertThat(Keyboards.premiumPaymentMethodsKeyboard(language).getKeyboard().stream()
                     .flatMap(java.util.Collection::stream))
                     .anySatisfy(button -> assertThat(button.getCallbackData()).isEqualTo("PREMIUM:METHOD:CESKA_SPORITELNA"));
