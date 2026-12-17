@@ -401,6 +401,11 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         String text = update.getMessage().getText().trim();
         Language lang = getUserLanguage(userId);
 
+        if (text.equals(Keyboards.moreMenuLabel(lang))) {
+            showMoreMenu(chatId, lang);
+            return;
+        }
+
         // Old pilot entry points keep leading back to the supported menu.
         if (text.equalsIgnoreCase("/widget") || text.equalsIgnoreCase("/app")) {
             send(chatId, msg(userId, "menu.title"), Keyboards.persistentNavKeyboard(lang));
@@ -872,15 +877,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 || text.equals("📦 Další služby")
                 || text.equals("📦 Other services")) {
 
-            send(chatId,
-                    switch (lang) {
-                        case RU -> "Другие полезные сервисы:";
-                        case CZ -> "Další užitečné služby:";
-                        case EN -> "Other useful services:";
-                        default -> "Інші корисні сервіси:";
-                    },
-                    Keyboards.servicesInlineKeyboard(lang));
-
+            showServices(chatId, lang);
             return;
         }
 
@@ -1083,6 +1080,24 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
 
         send(chatId, msg(userId, "unknown.command"), Keyboards.persistentNavKeyboard(lang));
+    }
+
+    private void showMoreMenu(long chatId, Language lang) throws TelegramApiException {
+        send(chatId, switch (lang) {
+            case RU -> "Ещё";
+            case CZ -> "Více";
+            case EN -> "More";
+            default -> "Ще";
+        }, Keyboards.moreMenuKeyboard(lang));
+    }
+
+    private void showServices(long chatId, Language lang) throws TelegramApiException {
+        send(chatId, switch (lang) {
+            case RU -> "Другие полезные сервисы:";
+            case CZ -> "Další užitečné služby:";
+            case EN -> "Other useful services:";
+            default -> "Інші корисні сервіси:";
+        }, Keyboards.servicesInlineKeyboard(lang));
     }
 
     private boolean isPersistentMenuText(String text) {
@@ -1719,14 +1734,14 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                     }
                 }
 
-                case "FILTER" -> {
-                    UserFilter fullFilter = userFilterRepo.findFullById(userId)
-                            .orElseGet(() -> f);
-                    send(chatId, flowService.pretty(fullFilter, lang), Keyboards.filterActionsKeyboard(lang));
-                }
-
+                case "FILTER" -> showSearches(chatId, f, lang);
                 case "FAVORITES" -> showFavorites(chatId, userId);
-
+                case "MORE" -> showMoreMenu(chatId, lang);
+                case "ADD_LISTING" -> sendOwnerListingFormResult(chatId,
+                        ownerListingFormHandler.start(userId, update.getCallbackQuery().getFrom().getUserName(), lang), lang);
+                case "PREMIUM" -> showPremium(chatId, userId, f, lang);
+                case "SERVICES" -> showServices(chatId, lang);
+                case "LANGUAGE" -> send(chatId, messageService.get(Language.UA, "language.choose"), Keyboards.languageKeyboard());
                 case "SUPPORT" -> showSupport(chatId, userId, lang);
 
                 case "STOP" -> {

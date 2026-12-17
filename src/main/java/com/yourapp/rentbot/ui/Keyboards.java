@@ -208,81 +208,88 @@ public class Keyboards {
     }
 
     public static ReplyKeyboardMarkup persistentNavKeyboard(Language lang) {
-        KeyboardRow row1 = new KeyboardRow();
-        row1.add(switch (lang) {
-            case RU -> "🔍 Проверить новые";
-            case CZ -> "🔍 Zkontrolovat nové";
-            case EN -> "🔍 Check new";
-            default -> "🔍 Перевірити нові";
-        });
-        row1.add(switch (lang) {
+        KeyboardRow search = new KeyboardRow();
+        search.add(newListingsLabel(lang));
+        search.add(mySearchLabel(lang));
+
+        KeyboardRow navigation = new KeyboardRow();
+        navigation.add(favoritesLabel(lang));
+        navigation.add(moreMenuLabel(lang));
+
+        return ReplyKeyboardMarkup.builder()
+                .keyboard(List.of(search, navigation))
+                .resizeKeyboard(true)
+                .build();
+    }
+
+    private static String newListingsLabel(Language lang) {
+        return switch (lang) {
+            case RU -> "🔍 Новые квартиры";
+            case CZ -> "🔍 Nové byty";
+            case EN -> "🔍 New listings";
+            default -> "🔍 Нові квартири";
+        };
+    }
+
+    private static String mySearchLabel(Language lang) {
+        return switch (lang) {
             case RU -> "📋 Мой поиск";
             case CZ -> "📋 Moje hledání";
             case EN -> "📋 My search";
             default -> "📋 Мій пошук";
-        });
+        };
+    }
 
-        KeyboardRow row2 = new KeyboardRow();
-        row2.add(switch (lang) {
+    private static String favoritesLabel(Language lang) {
+        return switch (lang) {
             case RU -> "⭐ Избранное";
             case CZ -> "⭐ Oblíbené";
             case EN -> "⭐ Favorites";
             default -> "⭐ Обране";
-        });
-        row2.add(switch (lang) {
-            case RU -> "⚙️ Настроить поиск";
-            case CZ -> "⚙️ Nastavit hledání";
-            case EN -> "⚙️ Set up search";
-            default -> "⚙️ Налаштувати пошук";
-        });
+        };
+    }
 
-        KeyboardRow row3 = new KeyboardRow();
-        row3.add(switch (lang) {
-            case RU -> "🏠 Добавить жильё";
-            case CZ -> "🏠 Přidat bydlení";
-            case EN -> "🏠 Add listing";
-            default -> "🏠 Додати житло";
-        });
-        row3.add(switch (lang) {
-            case RU -> "💎 Премиум";
-            case CZ -> "💎 Premium";
-            case EN -> "💎 Premium";
-            default -> "💎 Преміум";
-        });
+    public static String moreMenuLabel(Language lang) {
+        return switch (lang) {
+            case RU -> "⋯ Ещё";
+            case CZ -> "⋯ Více";
+            case EN -> "⋯ More";
+            default -> "⋯ Ще";
+        };
+    }
 
-        KeyboardRow row4 = new KeyboardRow();
-        row4.add(switch (lang) {
-            case RU -> "🤝 Другие сервисы";
-            case CZ -> "🤝 Další služby";
-            case EN -> "🤝 Other services";
-            default -> "🤝 Інші сервіси";
-        });
-
-        KeyboardRow row5 = new KeyboardRow();
-        row5.add(switch (lang) {
-            case RU -> "💙 Поддержать бота";
-            case CZ -> "💙 Podpořit bota";
-            case EN -> "💙 Support the bot";
-            default -> "💙 Підтримати бота";
-        });
-        row4.add(switch (lang) {
-            case RU -> "🌐 Язык / Language";
-            case CZ -> "🌐 Jazyk / Language";
-            case EN -> "🌐 Language";
-            default -> "🌐 Мова / Language";
-        });
-
-        List<KeyboardRow> keyboard = new ArrayList<>();
-        keyboard.add(row1);
-        keyboard.add(row2);
-        keyboard.add(row3);
-        keyboard.add(row4);
-        keyboard.add(row5);
-
-        return ReplyKeyboardMarkup.builder()
-                .keyboard(keyboard)
-                .resizeKeyboard(true)
-                .build();
+    public static InlineKeyboardMarkup moreMenuKeyboard(Language lang) {
+        return InlineKeyboardMarkup.builder().keyboard(List.of(
+                new InlineKeyboardRow(button(switch (lang) {
+                    case RU -> "🏠 Добавить жильё";
+                    case CZ -> "🏠 Přidat bydlení";
+                    case EN -> "🏠 Add listing";
+                    default -> "🏠 Додати житло";
+                }, "MENU:ADD_LISTING")),
+                new InlineKeyboardRow(button(switch (lang) {
+                    case RU -> "💎 Премиум";
+                    case CZ, EN -> "💎 Premium";
+                    default -> "💎 Преміум";
+                }, "MENU:PREMIUM")),
+                new InlineKeyboardRow(button(switch (lang) {
+                    case RU -> "🤝 Другие сервисы";
+                    case CZ -> "🤝 Další služby";
+                    case EN -> "🤝 Other services";
+                    default -> "🤝 Інші сервіси";
+                }, "MENU:SERVICES")),
+                new InlineKeyboardRow(button(switch (lang) {
+                    case RU -> "🌐 Язык / Language";
+                    case CZ -> "🌐 Jazyk / Language";
+                    case EN -> "🌐 Language";
+                    default -> "🌐 Мова / Language";
+                }, "MENU:LANGUAGE")),
+                new InlineKeyboardRow(button(switch (lang) {
+                    case RU -> "💙 Поддержать бота";
+                    case CZ -> "💙 Podpořit bota";
+                    case EN -> "💙 Support the bot";
+                    default -> "💙 Підтримати бота";
+                }, "MENU:SUPPORT"))
+        )).build();
     }
 
     public static InlineKeyboardMarkup premiumRegionsKeyboard(List<Region> regions) {
@@ -466,47 +473,12 @@ public class Keyboards {
     }
 
     public static InlineKeyboardMarkup mainMenuKeyboard(Language lang) {
-        InlineKeyboardRow row1 = new InlineKeyboardRow();
-        row1.add(button(switch (lang) {
-            case RU -> "🔍 Проверить новые";
-            case CZ -> "🔍 Zkontrolovat nové";
-            case EN -> "🔍 Check new";
-            default -> "🔍 Перевірити нові";
-        }, "MENU:NEW"));
-
-        row1.add(button(switch (lang) {
-            case RU -> "📋 Мой поиск";
-            case CZ -> "📋 Moje hledání";
-            case EN -> "📋 My search";
-            default -> "📋 Мій пошук";
-        }, "MENU:FILTER"));
-
-        InlineKeyboardRow row2 = new InlineKeyboardRow();
-        row2.add(button(switch (lang) {
-            case RU -> "⭐ Избранное";
-            case CZ -> "⭐ Oblíbené";
-            case EN -> "⭐ Favorites";
-            default -> "⭐ Обране";
-        }, "MENU:FAVORITES"));
-
-        row2.add(button(switch (lang) {
-            case RU -> "⛔ Остановить";
-            case CZ -> "⛔ Zastavit";
-            case EN -> "⛔ Stop";
-            default -> "⛔ Зупинити";
-        }, "MENU:STOP"));
-
-        InlineKeyboardRow row3 = new InlineKeyboardRow();
-        row3.add(button(switch (lang) {
-            case RU -> "💙 Поддержать бота";
-            case CZ -> "💙 Podpořit bota";
-            case EN -> "💙 Support the bot";
-            default -> "💙 Підтримати бота";
-        }, "MENU:SUPPORT"));
-
-        return InlineKeyboardMarkup.builder()
-                .keyboard(List.of(row1, row2, row3))
-                .build();
+        return InlineKeyboardMarkup.builder().keyboard(List.of(
+                new InlineKeyboardRow(button(newListingsLabel(lang), "MENU:NEW"),
+                        button(mySearchLabel(lang), "MENU:FILTER")),
+                new InlineKeyboardRow(button(favoritesLabel(lang), "MENU:FAVORITES"),
+                        button(moreMenuLabel(lang), "MENU:MORE"))
+        )).build();
     }
 
     public static InlineKeyboardMarkup editFilterKeyboard(boolean hasDistricts, Language lang) {
