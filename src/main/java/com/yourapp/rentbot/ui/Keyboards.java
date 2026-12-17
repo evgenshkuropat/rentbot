@@ -1035,56 +1035,22 @@ public class Keyboards {
     }
 
     public static InlineKeyboardMarkup listingPagerKeyboard(String token, String link, Language lang) {
-        InlineKeyboardRow row1 = new InlineKeyboardRow();
-        row1.add(button(switch (lang) {
-            case RU -> "⬅️ Назад";
-            case CZ -> "⬅️ Zpět";
-            case EN -> "⬅️ Back";
-            default -> "⬅️ Назад";
-        }, "LISTING:PREV"));
+        InlineKeyboardRow navigation = new InlineKeyboardRow(
+                button(switch (lang) {
+                    case RU -> "⬅️ Назад";
+                    case CZ -> "⬅️ Zpět";
+                    case EN -> "⬅️ Back";
+                    default -> "⬅️ Назад";
+                }, "LISTING:PREV"),
+                button(switch (lang) {
+                    case RU -> "Вперёд ➡️";
+                    case CZ -> "Dále ➡️";
+                    case EN -> "Next ➡️";
+                    default -> "Далі ➡️";
+                }, "LISTING:NEXT"));
 
-        row1.add(button(switch (lang) {
-            case RU -> "Вперёд ➡️";
-            case CZ -> "Dále ➡️";
-            case EN -> "Next ➡️";
-            default -> "Далі ➡️";
-        }, "LISTING:NEXT"));
-
-        InlineKeyboardRow row2 = new InlineKeyboardRow();
-        row2.add(button(switch (lang) {
-            case RU -> "⭐ В избранное";
-            case CZ -> "⭐ Do oblíbených";
-            case EN -> "⭐ Favorite";
-            default -> "⭐ В обране";
-        }, "FAV:ADD:" + token));
-
-        row2.add(InlineKeyboardButton.builder()
-                .text(switch (lang) {
-                    case RU -> "🔗 Открыть";
-                    case CZ -> "🔗 Otevřít";
-                    case EN -> "🔗 Open";
-                    default -> "🔗 Відкрити";
-                })
-                .url(link)
-                .build());
-
-        InlineKeyboardRow row3 = new InlineKeyboardRow();
-        row3.add(button(switch (lang) {
-            case RU -> "✏️ Изменить параметры";
-            case CZ -> "✏️ Změnit parametry";
-            case EN -> "✏️ Change parameters";
-            default -> "✏️ Змінити параметри";
-        }, "EDIT:FILTER"));
-
-        row3.add(button(switch (lang) {
-            case RU -> "⛔ Остановить";
-            case CZ -> "⛔ Zastavit";
-            case EN -> "⛔ Stop";
-            default -> "⛔ Зупинити";
-        }, "MENU:STOP"));
-
-        return InlineKeyboardMarkup.builder()
-                .keyboard(List.of(row1, row2, row3))
-                .build();
+        List<InlineKeyboardRow> rows = new ArrayList<>(listingKeyboard(token, link, lang).getKeyboard());
+        rows.add(navigation);
+        return InlineKeyboardMarkup.builder().keyboard(rows).build();
     }
 }

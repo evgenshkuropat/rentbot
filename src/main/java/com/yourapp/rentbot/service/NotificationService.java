@@ -7,6 +7,7 @@ import com.yourapp.rentbot.repo.SentLogRepo;
 import com.yourapp.rentbot.repo.UserFilterRepo;
 import com.yourapp.rentbot.service.dto.ListingDto;
 import com.yourapp.rentbot.ui.Keyboards;
+import com.yourapp.rentbot.ui.ListingCard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -75,27 +76,9 @@ public class NotificationService {
 
         Language lang = user.getLanguage() != null ? user.getLanguage() : Language.UA;
 
-        String sourceLabel = switch (lang) {
-            case RU -> "Источник";
-            case CZ -> "Zdroj";
-            case EN -> "Source";
-            default -> "Джерело";
-        };
-
-        String locationLabel = switch (lang) {
-            case RU -> "Локация";
-            case CZ -> "Lokalita";
-            case EN -> "Location";
-            default -> "Локація";
-        };
-
-        String caption =
-                ownerBadge(listing, premiumUser, lang) +
-                "🏠 " + nvl(listing.title()) + "\n" +
-                        "🏷 " + sourceLabel + ": " + displaySource(listing.source(), lang) + "\n" +
-                        "💰 " + (listing.priceCzk() > 0 ? listing.priceCzk() + " Kč" : "—") + "\n" +
-                        "📍 " + locationLabel + ": " + nvl(listing.locality()) + "\n" +
-                        "🕒 " + formatAddedAt(listing.foundAt(), lang);
+        ListingCard card = ListingCard.format(listing.title(), listing.priceCzk(), listing.locality(),
+                displaySource(listing.source(), lang), formatAddedAt(listing.foundAt(), lang),
+                ownerBadge(listing, premiumUser, lang), "", lang);
 
         String token = listingCacheService.put(listing);
         String link = safeUrl(listing.link());
@@ -107,7 +90,8 @@ public class NotificationService {
                             SendPhoto.builder()
                                     .chatId(chatId)
                                     .photo(new InputFile(listing.photoUrl()))
-                                    .caption(trimCaption(caption))
+                                    .caption(card.text())
+                                    .captionEntities(card.entities())
                                     .replyMarkup(Keyboards.listingKeyboard(token, link, lang))
                                     .build()
                     );
@@ -134,7 +118,7 @@ public class NotificationService {
                 }
             }
 
-            sendTextFallback(chatId, caption, token, link, lang);
+            sendTextFallback(chatId, card, token, link, lang);
             saveSent(chatId, key);
             return true;
 
@@ -187,14 +171,15 @@ public class NotificationService {
     }
 
     private void sendTextFallback(Long chatId,
-                                  String caption,
+                                  ListingCard card,
                                   String token,
                                   String link,
                                   Language lang) throws TelegramApiException {
         telegramClient.execute(
                 SendMessage.builder()
                         .chatId(chatId)
-                        .text(caption)
+                        .text(card.text())
+                        .entities(card.entities())
                         .replyMarkup(Keyboards.listingKeyboard(token, link, lang))
                         .build()
         );
@@ -261,14 +246,6 @@ public class NotificationService {
                 || lower.contains("chat not found");
     }
 
-    private String trimCaption(String text) {
-        if (text == null) {
-            return "";
-        }
-
-        return text.length() <= 1024 ? text : text.substring(0, 1020) + "...";
-    }
-
     private void saveSent(Long telegramUserId, String key) {
         SentLog log = new SentLog();
         log.setTelegramUserId(telegramUserId);
@@ -285,10 +262,6 @@ public class NotificationService {
             return "https://t.me/evzen_cz";
         }
         return url;
-    }
-
-    private String nvl(String s) {
-        return (s == null || s.isBlank()) ? "—" : s;
     }
 
     private String displaySource(String source, Language lang) {

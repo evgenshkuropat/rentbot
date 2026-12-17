@@ -38,6 +38,7 @@ import com.yourapp.rentbot.service.SchedulerService;
 import com.yourapp.rentbot.service.SupportMetricsService;
 import com.yourapp.rentbot.service.dto.ListingDto;
 import com.yourapp.rentbot.ui.Keyboards;
+import com.yourapp.rentbot.ui.ListingCard;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -2970,11 +2971,8 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
     private void sendListing(long chatId, long userId, ListingDto l) throws TelegramApiException {
         Language lang = getUserLanguage(userId);
 
-        String caption =
-                "🏠 " + nvl(l.title()) + "\n" +
-                        "🏷 " + msg(userId, "listing.source") + ": " + displaySource(l.source(), lang) + "\n" +
-                        "💰 " + formatPrice(l.priceCzk()) + pricePeriod(lang) + "\n" +
-                        "📍 " + msg(userId, "listing.location") + ": " + nvl(l.locality());
+        ListingCard card = ListingCard.format(l.title(), l.priceCzk(), l.locality(),
+                displaySource(l.source(), lang), "", "", "", lang);
 
         String tokenValue = listingCacheService.put(l);
         String link = safeUrl(l.link());
@@ -2985,7 +2983,8 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
                         SendPhoto.builder()
                                 .chatId(chatId)
                                 .photo(new InputFile(l.photoUrl()))
-                                .caption(trimCaption(caption))
+                                .caption(card.text())
+                                .captionEntities(card.entities())
                                 .replyMarkup(Keyboards.listingKeyboard(tokenValue, link, lang))
                                 .build()
                 );
@@ -2998,7 +2997,8 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         telegramClient.execute(
                 SendMessage.builder()
                         .chatId(chatId)
-                        .text(caption)
+                        .text(card.text())
+                        .entities(card.entities())
                         .replyMarkup(Keyboards.listingKeyboard(tokenValue, link, lang))
                         .build()
         );
@@ -3007,11 +3007,8 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
     private void sendFavorite(long chatId, long userId, FavoriteListing fav) throws TelegramApiException {
         Language lang = getUserLanguage(userId);
 
-        String caption =
-                "🏠 " + nvl(fav.getTitle()) + "\n" +
-                        "🏷 " + msg(userId, "listing.source") + ": " + displaySource(fav.getSource(), lang) + "\n" +
-                        "💰 " + formatPrice(fav.getPriceCzk() != null ? fav.getPriceCzk() : 0) + pricePeriod(lang) + "\n" +
-                        "📍 " + msg(userId, "listing.location") + ": " + nvl(fav.getLocality());
+        ListingCard card = ListingCard.format(fav.getTitle(), fav.getPriceCzk(), fav.getLocality(),
+                displaySource(fav.getSource(), lang), "", "", "", lang);
 
         int key = fav.getLink().hashCode();
         favoriteLinkCache.put(key, fav.getLink());
@@ -3024,7 +3021,8 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
                         SendPhoto.builder()
                                 .chatId(chatId)
                                 .photo(new InputFile(fav.getPhotoUrl()))
-                                .caption(trimCaption(caption))
+                                .caption(card.text())
+                                .captionEntities(card.entities())
                                 .replyMarkup(Keyboards.favoriteKeyboard(String.valueOf(key), link, lang))
                                 .build()
                 );
@@ -3037,7 +3035,8 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         telegramClient.execute(
                 SendMessage.builder()
                         .chatId(chatId)
-                        .text(caption)
+                        .text(card.text())
+                        .entities(card.entities())
                         .replyMarkup(Keyboards.favoriteKeyboard(String.valueOf(key), link, lang))
                         .build()
         );
@@ -3081,10 +3080,6 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         return messageService.get(getUserLanguage(userId), key);
     }
 
-    private String nvl(String s) {
-        return (s == null || s.isBlank()) ? "—" : s;
-    }
-
     private String displaySource(String source, Language lang) {
         if (source == null || source.isBlank()) {
             return "—";
@@ -3101,47 +3096,6 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         }
 
         return source;
-    }
-
-    private String formatPrice(int price) {
-        if (price <= 0) {
-            return "—";
-        }
-
-        return String.format("%,d", price)
-                .replace(",", " ") + " Kč";
-    }
-
-    private String pricePeriod(Language lang) {
-        return switch (lang) {
-            case RU -> " / мес";
-            case CZ -> " / měs";
-            case EN -> " / month";
-            default -> " / міс";
-        };
-    }
-
-    private String addedLabel(Language lang) {
-        return switch (lang) {
-            case RU -> "Добавлено";
-            case CZ -> "Přidáno";
-            case EN -> "Added";
-            default -> "Додано";
-        };
-    }
-
-    private String freshnessIcon(LocalDateTime time) {
-        if (time == null) {
-            return "🕒";
-        }
-
-        java.time.Duration diff = java.time.Duration.between(time, LocalDateTime.now());
-
-        if (diff.toHours() < 3) {
-            return "🔥";
-        }
-
-        return "🕒";
     }
 
     private String safeUrl(String url) {
@@ -3183,13 +3137,9 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
     private void sendListingCard(long chatId, long userId, ListingDto l, int index, int total) throws TelegramApiException {
         Language lang = getUserLanguage(userId);
 
-        String caption =
-                "🏠 " + nvl(l.title()) + "\n\n" +
-                        "💰 " + formatPrice(l.priceCzk()) + pricePeriod(lang) + "\n" +
-                        "📍 " + msg(userId, "listing.location") + ": " + nvl(l.locality()) + "\n" +
-                        freshnessIcon(l.foundAt()) + " " + addedLabel(lang) + ": " + formatTimeAgo(l.foundAt(), lang) + "\n" +
-                        "🏷 " + msg(userId, "listing.source") + ": " + displaySource(l.source(), lang) + "\n\n" +
-                        "📄 " + listingLabel(lang) + " " + (index + 1) + " / " + total;
+        ListingCard card = ListingCard.format(l.title(), l.priceCzk(), l.locality(),
+                displaySource(l.source(), lang), formatTimeAgo(l.foundAt(), lang), "",
+                listingLabel(lang) + " " + (index + 1) + " / " + total, lang);
 
         String tokenValue = listingCacheService.put(l);
         String link = safeUrl(l.link());
@@ -3200,7 +3150,8 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
                         SendPhoto.builder()
                                 .chatId(chatId)
                                 .photo(new InputFile(l.photoUrl()))
-                                .caption(trimCaption(caption))
+                                .caption(card.text())
+                                .captionEntities(card.entities())
                                 .replyMarkup(Keyboards.listingPagerKeyboard(tokenValue, link, lang))
                                 .build()
                 );
@@ -3213,7 +3164,8 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         telegramClient.execute(
                 SendMessage.builder()
                         .chatId(chatId)
-                        .text(caption)
+                        .text(card.text())
+                        .entities(card.entities())
                         .replyMarkup(Keyboards.listingPagerKeyboard(tokenValue, link, lang))
                         .build()
         );
