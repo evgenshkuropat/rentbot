@@ -979,13 +979,11 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             UserFilter f = flowService.getOrCreate(userId);
 
             if (!f.isOnboarded()) {
-                sendWinterBanner(chatId);
+                sendWelcome(chatId);
+                return;
             }
-
-            send(chatId, msg(userId, "menu.pinned"), Keyboards.persistentNavKeyboard(lang));
-
-            if (!f.isOnboarded()) {
-                send(chatId, messageService.get(Language.UA, "language.choose"), Keyboards.languageKeyboard());
+            if (hasCompletedSearch(f)) {
+                send(chatId, msg(userId, "menu.title"), Keyboards.persistentNavKeyboard(lang));
                 return;
             }
 
@@ -1586,8 +1584,8 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
             } else {
                 send(chatId,
-                        msg(userId, "language.updated"),
-                        Keyboards.persistentNavKeyboard(getUserLanguage(userId)));
+                        messageService.get(language, "language.updated"),
+                        hasCompletedSearch(f) ? Keyboards.persistentNavKeyboard(language) : null);
             }
             return;
         }
@@ -2547,6 +2545,10 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 || lower.contains("chat not found");
     }
 
+    private boolean hasCompletedSearch(UserFilter filter) {
+        return filter.isActive() || filter.getStep() == FlowStep.CONFIRM;
+    }
+
     private void enableSubscriptionAndSendListings(long chatId, long userId, UserFilter filter, Language lang) throws TelegramApiException {
         filter.setActive(true);
         flowService.save(filter);
@@ -2556,7 +2558,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         send(chatId,
                 msg(userId, "subscribe.enabled") + "\n\n" + flowService.pretty(fullFilter, lang),
-                Keyboards.mainMenuKeyboard(lang));
+                Keyboards.persistentNavKeyboard(lang));
 
         try {
             List<ListingDto> listings = parserService.findNewListings(userId);
@@ -2968,19 +2970,24 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         telegramClient.execute(b.build());
     }
 
-    private void sendWinterBanner(long chatId) {
+    private void sendWelcome(long chatId) throws TelegramApiException {
+        String prompt = messageService.get(Language.UA, "language.choose");
+        var keyboard = Keyboards.languageKeyboard();
         try (InputStream image = getClass().getResourceAsStream("/images/winter-prague-banner.png")) {
-            if (image == null) {
-                log.warn("Winter banner resource is missing");
+            if (image != null) {
+                telegramClient.execute(SendPhoto.builder()
+                        .chatId(chatId)
+                        .photo(new InputFile(image, "winter-prague-banner.png"))
+                        .caption(prompt)
+                        .replyMarkup(keyboard)
+                        .build());
                 return;
             }
-            telegramClient.execute(SendPhoto.builder()
-                    .chatId(chatId)
-                    .photo(new InputFile(image, "winter-prague-banner.png"))
-                    .build());
+            log.warn("Winter banner resource is missing");
         } catch (Exception e) {
             log.warn("Could not send winter banner", e);
         }
+        send(chatId, prompt, keyboard);
     }
 
     private void sendListing(long chatId, long userId, ListingDto l) throws TelegramApiException {
