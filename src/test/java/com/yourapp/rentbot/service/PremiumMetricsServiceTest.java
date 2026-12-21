@@ -22,13 +22,22 @@ class PremiumMetricsServiceTest {
     @Mock private PremiumSearchRepo searches;
 
     @Test
+    void successfulSecondSearchEventHasVisibleDiagnostic() {
+        var service = new PremiumMetricsService(events, users, searches);
+        service.record(42L, PremiumEvent.Type.SECOND_SEARCH_OFFER_CLICKED);
+        org.mockito.Mockito.verify(events).saveAndFlush(org.mockito.ArgumentMatchers.any());
+        assertThat(service.diagnostics()).contains("Premium analytics v2", "SECOND_SEARCH_OFFER_CLICKED");
+    }
+
+    @Test
     void failedAnalyticsWriteDoesNotBreakUserNavigation() {
-        org.mockito.Mockito.when(events.save(org.mockito.ArgumentMatchers.any()))
+        org.mockito.Mockito.when(events.saveAndFlush(org.mockito.ArgumentMatchers.any()))
                 .thenThrow(new org.springframework.dao.DataIntegrityViolationException("Rejected",
                         new java.sql.SQLException("Check constraint", "23514")));
         var service = new PremiumMetricsService(events, users, searches);
         org.assertj.core.api.Assertions.assertThatCode(() -> service.record(42L, PremiumEvent.Type.SECOND_SEARCH_OFFER_SHOWN))
                 .doesNotThrowAnyException();
+        assertThat(service.diagnostics()).contains("SECOND_SEARCH_OFFER_SHOWN", "23514");
     }
 
     @Test

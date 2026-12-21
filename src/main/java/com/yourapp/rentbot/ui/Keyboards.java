@@ -426,7 +426,11 @@ public class Keyboards {
             case CZ -> "✅ Zaplatil/a jsem — aktivovat Premium";
             case EN -> "✅ I paid — activate Premium";
             default -> "✅ Я сплатив/ла — активувати Premium";
-        }, "PREMIUM:PAID:" + ("Česká spořitelna".equals(method) ? "CESKA_SPORITELNA" : method.toUpperCase(java.util.Locale.ROOT)))));
+        }, "PREMIUM:PAID:" + (switch (method) {
+            case "Česká spořitelna" -> "CESKA_SPORITELNA";
+            case "Raiffeisenbank" -> "RAIFFEISEN";
+            default -> method.toUpperCase(java.util.Locale.ROOT);
+        }))));
         rows.add(new InlineKeyboardRow(button(switch (lang) {
             case RU -> "⬅️ Выбрать другой способ";
             case CZ -> "⬅️ Vybrat jiný způsob";

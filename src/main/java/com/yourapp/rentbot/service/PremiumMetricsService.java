@@ -9,6 +9,10 @@ import java.time.Instant;
 
 @Service
 public class PremiumMetricsService {
+    private volatile String lastWrite = "Подій після запуску ще не записували";
+
+    public String diagnostics() { return "Premium analytics v2: " + lastWrite; }
+
     private final PremiumEventRepo events;
     private final UserFilterRepo users;
     private final PremiumSearchRepo searches;
@@ -26,10 +30,13 @@ public class PremiumMetricsService {
         event.setType(type);
         event.setCreatedAt(Instant.now());
         try {
-            events.save(event);
+            events.saveAndFlush(event);
+            lastWrite = "збережено " + type + " / " + Instant.now();
+            org.slf4j.LoggerFactory.getLogger(getClass()).info("Premium event saved user={} type={}", userId, type);
         } catch (org.springframework.dao.DataAccessException e) {
             Throwable cause = e.getMostSpecificCause();
             String state = cause instanceof java.sql.SQLException sql ? sql.getSQLState() : "unknown";
+            lastWrite = "помилка " + type + " / SQLSTATE=" + state;
             org.slf4j.LoggerFactory.getLogger(getClass()).warn(
                     "Premium event save failed user={} type={} sqlState={} errorType={}",
                     userId, type, state, e.getClass().getSimpleName());

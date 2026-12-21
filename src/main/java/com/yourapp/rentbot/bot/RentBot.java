@@ -98,6 +98,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private final PremiumService premiumService;
     private final PremiumPaymentService premiumPaymentService;
     private final PremiumMetricsService premiumMetricsService;
+    private final com.yourapp.rentbot.service.SearchStopFeedbackService searchStopFeedbackService;
     private final PremiumOfferService premiumOfferService;
     private final PremiumViewService premiumViewService;
     private final ReactivationMetricsService reactivationMetricsService;
@@ -157,6 +158,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             PremiumService premiumService,
             PremiumPaymentService premiumPaymentService,
             PremiumMetricsService premiumMetricsService,
+            com.yourapp.rentbot.service.SearchStopFeedbackService searchStopFeedbackService,
             PremiumOfferService premiumOfferService,
             PremiumViewService premiumViewService,
             ReactivationMetricsService reactivationMetricsService,
@@ -193,6 +195,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         this.premiumService = premiumService;
         this.premiumPaymentService = premiumPaymentService;
         this.premiumMetricsService = premiumMetricsService;
+        this.searchStopFeedbackService = searchStopFeedbackService;
         this.premiumOfferService = premiumOfferService;
         this.premiumViewService = premiumViewService;
         this.reactivationMetricsService = reactivationMetricsService;
@@ -651,6 +654,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                     );
 
             send(chatId, stats, Keyboards.persistentNavKeyboard(lang));
+            send(chatId, premiumMetricsService.diagnostics() + "\n\n" + deliveryOutcomeStats() + "\n\n" + searchStopFeedbackService.adminStats(), null);
             return;
         }
 
@@ -1355,6 +1359,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         if (data.startsWith("PREMIUM:PAID:")) {
             String method = data.substring("PREMIUM:PAID:".length());
+            if ("RAIFFEISENBANK".equals(method)) method = "RAIFFEISEN";
             if (!premiumViewService.isPaymentMethod(method)) return;
             String username = update.getCallbackQuery().getFrom().getUserName();
             String requester = username == null || username.isBlank() ? String.valueOf(userId) : "@" + username + " / " + userId;
@@ -1682,7 +1687,15 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             }
         }
 
+        if (data.startsWith("STOP_REASON:")) {
+            if (searchStopFeedbackService.answer(userId, data)) {
+                send(chatId, searchStopFeedbackService.thanks(lang), Keyboards.persistentNavKeyboard(lang));
+            }
+            return;
+        }
+
         if (data.equals("STOP:CONFIRM")) {
+            boolean wasActive = f.isActive();
             filterEditMode.remove(userId);
             f.setActive(false);
             flowService.save(f);
@@ -1692,6 +1705,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             send(chatId,
                     msg(userId, "search.stopped") + "\n\n" + flowService.pretty(fullFilter, lang),
                     Keyboards.persistentNavKeyboard(lang));
+            if (wasActive) askStopReason(chatId, userId, lang);
             return;
         }
 
@@ -2032,11 +2046,13 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
 
         if (data.startsWith("CONFIRM:STOP")) {
+            boolean wasActive = f.isActive();
             filterEditMode.remove(userId);
             f.setActive(false);
             flowService.save(f);
 
             send(chatId, msg(userId, "notifications.disabled"), Keyboards.mainMenuKeyboard(lang));
+            if (wasActive) askStopReason(chatId, userId, lang);
             return;
         }
 
@@ -2759,6 +2775,26 @@ Please verify the information yourself — the bot only shares a useful source.
         } else {
             premiumMetricsService.record(userId, PremiumEvent.Type.OPENED);
             send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
+        }
+    }
+
+    private String deliveryOutcomeStats() {
+        var outcomes = schedulerService.getLastDeliveryOutcomes();
+        return "Результати перевірок останнього циклу:"
+                + "\nВже надсилали: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.ALREADY_SENT, 0)
+                + "\nНедоступні або статус не підтверджено: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.UNAVAILABLE, 0)
+                + "\nНеактивний пошук: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.INACTIVE_USER, 0)
+                + "\nНекоректне посилання: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.INVALID_LINK, 0)
+                + "\nБот заблокований: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.BLOCKED, 0)
+                + "\nПомилка надсилання або запису результату: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.FAILED, 0);
+    }
+
+    private void askStopReason(long chatId, long userId, Language lang) {
+        try {
+            Long id = searchStopFeedbackService.create(userId);
+            send(chatId, searchStopFeedbackService.question(lang), searchStopFeedbackService.keyboard(id, lang));
+        } catch (Exception e) {
+            log.warn("Search stop feedback prompt failed user={} errorType={}", userId, e.getClass().getSimpleName());
         }
     }
 

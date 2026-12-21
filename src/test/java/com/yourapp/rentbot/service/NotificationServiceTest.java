@@ -33,13 +33,22 @@ class NotificationServiceTest {
     private RealFreeParser realFreeParser;
 
     @Test
+    void failedTextDeliveryIsReportedWithoutMarkingSent() throws Exception {
+        var row = listing("https://example.test/failed");
+        when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class)))
+                .thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("Server error"));
+        assertThat(service().sendWithOutcome(activeUser(100L), row, false)).isEqualTo(NotificationService.DeliveryOutcome.FAILED);
+        verify(sentLogRepo, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
     void doesNotSendListingThatWasAlreadySentToUser() {
         NotificationService service = service();
         UserFilter user = activeUser(101L);
         ListingDto listing = listing("https://example.test/listing/1");
         when(sentLogRepo.existsByTelegramUserIdAndListingKey(101L, listing.link())).thenReturn(true);
 
-        assertThat(service.sendIfNotSent(user, listing)).isFalse();
+        assertThat(service.sendWithOutcome(user, listing, false)).isEqualTo(NotificationService.DeliveryOutcome.ALREADY_SENT);
 
         verifyNoInteractions(telegramClient, listingCacheService, userFilterRepo);
     }
@@ -50,7 +59,7 @@ class NotificationServiceTest {
         UserFilter user = activeUser(102L);
         user.setActive(false);
 
-        assertThat(service.sendIfNotSent(user, listing("https://example.test/listing/2"))).isFalse();
+        assertThat(service.sendWithOutcome(user, listing("https://example.test/listing/2"), false)).isEqualTo(NotificationService.DeliveryOutcome.INACTIVE_USER);
 
         verifyNoInteractions(telegramClient, sentLogRepo, listingCacheService, userFilterRepo);
     }
@@ -59,7 +68,7 @@ class NotificationServiceTest {
     void doesNotDeliverExpiredRealFreeEvenWhenTitleAlreadyHasLayout() {
         var listing = realFreeListing();
         when(realFreeParser.availabilityFor(listing)).thenReturn(RealFreeParser.Availability.INACTIVE);
-        assertThat(service().sendIfNotSent(activeUser(103L), listing)).isFalse();
+        assertThat(service().sendWithOutcome(activeUser(103L), listing, false)).isEqualTo(NotificationService.DeliveryOutcome.UNAVAILABLE);
         verifyNoInteractions(telegramClient, listingCacheService, userFilterRepo);
         verify(sentLogRepo, org.mockito.Mockito.never()).save(any());
     }
@@ -78,7 +87,7 @@ class NotificationServiceTest {
         var listing = realFreeListing();
         when(realFreeParser.availabilityFor(listing)).thenReturn(RealFreeParser.Availability.ACTIVE);
         when(listingCacheService.put(listing)).thenReturn("token");
-        assertThat(service().sendIfNotSent(activeUser(105L), listing)).isTrue();
+        assertThat(service().sendWithOutcome(activeUser(105L), listing, false)).isEqualTo(NotificationService.DeliveryOutcome.SENT);
         verify(telegramClient).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class));
         verify(sentLogRepo).save(any(com.yourapp.rentbot.domain.SentLog.class));
     }

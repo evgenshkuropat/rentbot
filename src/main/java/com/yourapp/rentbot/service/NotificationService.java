@@ -56,23 +56,29 @@ public class NotificationService {
         return sendIfNotSent(user, listing, false);
     }
 
+    public enum DeliveryOutcome { SENT, ALREADY_SENT, UNAVAILABLE, INACTIVE_USER, INVALID_LINK, BLOCKED, FAILED }
+
     public boolean sendIfNotSent(UserFilter user, ListingDto listing, boolean premiumUser) {
+        return sendWithOutcome(user, listing, premiumUser) == DeliveryOutcome.SENT;
+    }
+
+    public DeliveryOutcome sendWithOutcome(UserFilter user, ListingDto listing, boolean premiumUser) {
         if (!user.isActive() && !premiumUser) {
-            return false;
+            return DeliveryOutcome.INACTIVE_USER;
         }
 
         Long chatId = user.getTelegramUserId();
         String key = listing.link();
 
         if (key == null || key.isBlank()) {
-            return false;
+            return DeliveryOutcome.INVALID_LINK;
         }
 
         if (sentLogRepo.existsByTelegramUserIdAndListingKey(chatId, key)) {
-            return false;
+            return DeliveryOutcome.ALREADY_SENT;
         }
 
-        if (!isAvailableForDelivery(listing)) return false;
+        if (!isAvailableForDelivery(listing)) return DeliveryOutcome.UNAVAILABLE;
 
         Language lang = user.getLanguage() != null ? user.getLanguage() : Language.UA;
 
@@ -97,14 +103,14 @@ public class NotificationService {
                     );
 
                     saveSent(chatId, key);
-                    return true;
+                    return DeliveryOutcome.SENT;
 
                 } catch (TelegramApiException e) {
                     String msg = e.getMessage();
 
                     if (isBlockedByUser(msg)) {
                         deactivateUser(user, chatId);
-                        return false;
+                        return DeliveryOutcome.BLOCKED;
                     }
 
                     if (isPhotoDownloadFailure(msg)) {
@@ -120,14 +126,14 @@ public class NotificationService {
 
             sendTextFallback(chatId, card, token, link, lang);
             saveSent(chatId, key);
-            return true;
+            return DeliveryOutcome.SENT;
 
         } catch (TelegramApiException e) {
             String msg = e.getMessage();
 
             if (isBlockedByUser(msg)) {
                 deactivateUser(user, chatId);
-                return false;
+                return DeliveryOutcome.BLOCKED;
             }
 
             log.warn("Listing notification failed: link={}, error={}", listing.link(), msg, e);
@@ -135,12 +141,18 @@ public class NotificationService {
             log.error("Unexpected listing notification failure: link={}", listing.link(), e);
         }
 
-        return false;
+        return DeliveryOutcome.FAILED;
     }
 
     public boolean isAvailableForDelivery(ListingDto listing) {
         if (!RealFreeParser.isRealFree(listing)) return true;
         return realFreeParser.availabilityFor(listing) == RealFreeParser.Availability.ACTIVE;
+    }
+
+    public java.util.Set<String> alreadySentLinks(Long userId, java.util.List<ListingDto> listings) {
+        var links = listings.stream().map(ListingDto::link).filter(java.util.Objects::nonNull)
+                .filter(link -> !link.isBlank()).distinct().toList();
+        return links.isEmpty() ? java.util.Set.of() : sentLogRepo.findSentKeys(userId, links);
     }
 
     public boolean wasAlreadySent(Long userId, String listingLink) {

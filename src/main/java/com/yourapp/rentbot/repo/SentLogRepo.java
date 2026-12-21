@@ -8,6 +8,10 @@ import java.time.Instant;
 import java.util.List;
 
 public interface SentLogRepo extends JpaRepository<SentLog, Long> {
+    @org.springframework.data.jpa.repository.Query("select s.listingKey from SentLog s where s.telegramUserId = :userId and s.listingKey in :links")
+    java.util.Set<String> findSentKeys(@org.springframework.data.repository.query.Param("userId") Long userId,
+                                     @org.springframework.data.repository.query.Param("links") java.util.Collection<String> links);
+
     boolean existsByTelegramUserIdAndListingKey(Long telegramUserId, String listingKey);
 
     @Transactional

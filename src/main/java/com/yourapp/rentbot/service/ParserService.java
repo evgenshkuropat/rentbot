@@ -258,14 +258,18 @@ public class ParserService {
     }
 
     public List<ListingDto> filterForUser(List<ListingDto> all, UserFilter filter) {
-        return filterForUserInternal(all, filter).listings();
+        return filterForUserInternal(all, filter, java.util.Set.of()).listings();
     }
 
     public FilterResult filterForScheduler(List<ListingDto> all, UserFilter filter) {
-        return filterForUserInternal(all, filter);
+        return filterForScheduler(all, filter, java.util.Set.of());
     }
 
-    private FilterResult filterForUserInternal(List<ListingDto> all, UserFilter filter) {
+    public FilterResult filterForScheduler(List<ListingDto> all, UserFilter filter, java.util.Set<String> alreadySent) {
+        return filterForUserInternal(all, filter, alreadySent);
+    }
+
+    private FilterResult filterForUserInternal(List<ListingDto> all, UserFilter filter, java.util.Set<String> alreadySent) {
         if (all == null || all.isEmpty() || filter == null) {
             return new FilterResult(List.of(), lastRunStats.get().withFilterCounts(
                     ListingSourceCounts.empty(), ListingSourceCounts.empty()));
@@ -287,7 +291,8 @@ public class ParserService {
                 .filter(x -> matchesRegion(x, regionTitle, regionCode))
                 .filter(x -> matchesRegionGroup(x.locality(), groupCode))
                 .filter(x -> x.priceCzk() == 0 || x.priceCzk() >= 3000)
-                .sorted(Comparator.comparingInt((ListingDto x) -> listingScore(x, filter)).reversed())
+                .sorted(Comparator.comparing((ListingDto x) -> x.link() != null && alreadySent.contains(x.link()))
+                        .thenComparing(Comparator.comparingInt((ListingDto x) -> listingScore(x, filter)).reversed()))
                 .toList();
 
         List<ListingDto> filtered = diversifyBySource(filteredBase, 4, 20);

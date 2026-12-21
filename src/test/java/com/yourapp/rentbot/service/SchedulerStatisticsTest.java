@@ -25,13 +25,35 @@ class SchedulerStatisticsTest {
     @Mock PremiumOfferService offers;
 
     @Test
+    void everyAttemptHasExactlyOneOutcomeAndSnapshotResetsOnEmptyCycle() throws Exception {
+        var user = user(1);
+        var rows = rows();
+        when(users.findAllActiveFull()).thenReturn(List.of(user), List.of());
+        when(parsers.fetchListingsForFilter(user)).thenReturn(rows);
+        when(parsers.filterForScheduler(rows, user, java.util.Set.of())).thenReturn(result(rows));
+        when(notifications.sendWithOutcome(eq(user), any(), eq(false))).thenReturn(
+                NotificationService.DeliveryOutcome.SENT, NotificationService.DeliveryOutcome.ALREADY_SENT,
+                NotificationService.DeliveryOutcome.UNAVAILABLE, NotificationService.DeliveryOutcome.INVALID_LINK,
+                NotificationService.DeliveryOutcome.FAILED);
+        var scheduler = scheduler();
+        scheduler.tick();
+        assertThat(scheduler.getLastRunStats().totalSent()).isEqualTo(1);
+        assertThat(scheduler.getLastDeliveryOutcomes().values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(5);
+        assertThat(scheduler.getLastDeliveryOutcomes()).containsEntry(NotificationService.DeliveryOutcome.ALREADY_SENT, 1)
+                .containsEntry(NotificationService.DeliveryOutcome.UNAVAILABLE, 1)
+                .containsEntry(NotificationService.DeliveryOutcome.FAILED, 1);
+        scheduler.tick();
+        assertThat(scheduler.getLastDeliveryOutcomes()).isEmpty();
+    }
+
+    @Test
     void countsVerifiedOwnerHitsPerUserAndResetsAllCountersOnEmptyCycle() throws Exception {
         UserFilter first = user(1), second = user(2);
         var rows = rows();
         when(users.findAllActiveFull()).thenReturn(List.of(first, second), List.of());
         when(parsers.fetchListingsForFilter(first)).thenReturn(rows);
-        when(parsers.filterForScheduler(rows, first)).thenReturn(result(rows));
-        when(parsers.filterForScheduler(rows, second)).thenReturn(result(rows));
+        when(parsers.filterForScheduler(rows, first, java.util.Set.of())).thenReturn(result(rows));
+        when(parsers.filterForScheduler(rows, second, java.util.Set.of())).thenReturn(result(rows));
         SchedulerService scheduler = scheduler();
         scheduler.tick();
         var snapshot = scheduler.getLastRunStats();
@@ -65,7 +87,7 @@ class SchedulerStatisticsTest {
         when(premium.findActiveSearch(1L)).thenReturn(Optional.of(search));
         when(premium.asFilter(user, search)).thenReturn(user);
         when(parsers.fetchListingsForFilter(user)).thenReturn(rows);
-        when(parsers.filterForScheduler(rows, user)).thenReturn(result(rows));
+        when(parsers.filterForScheduler(rows, user, java.util.Set.of())).thenReturn(result(rows));
         SchedulerService scheduler = scheduler();
         scheduler.tick();
         var stats = scheduler.getLastRunStats();
@@ -84,8 +106,8 @@ class SchedulerStatisticsTest {
         var rows = rows();
         when(users.findAllActiveFull()).thenReturn(List.of(user));
         when(parsers.fetchListingsForFilter(user)).thenReturn(rows);
-        when(parsers.filterForScheduler(rows, user)).thenReturn(result(rows));
-        when(notifications.sendIfNotSent(eq(user), any(), eq(false))).thenAnswer(call -> { user.setActive(false); return false; });
+        when(parsers.filterForScheduler(rows, user, java.util.Set.of())).thenReturn(result(rows));
+        when(notifications.sendWithOutcome(eq(user), any(), eq(false))).thenAnswer(call -> { user.setActive(false); return NotificationService.DeliveryOutcome.BLOCKED; });
         var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(SchedulerService.class);
         var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
         appender.start(); logger.addAppender(appender);
@@ -103,8 +125,8 @@ class SchedulerStatisticsTest {
         var rows = new java.util.ArrayList<>(rows()); rows.add(ListingSourceCountsTest.row("Bezrealitky"));
         when(users.findAllActiveFull()).thenReturn(List.of(user));
         when(parsers.fetchListingsForFilter(user)).thenReturn(rows);
-        when(parsers.filterForScheduler(rows, user)).thenReturn(result(rows));
-        when(notifications.sendIfNotSent(eq(user), any(), eq(false))).thenReturn(true);
+        when(parsers.filterForScheduler(rows, user, java.util.Set.of())).thenReturn(result(rows));
+        when(notifications.sendWithOutcome(eq(user), any(), eq(false))).thenReturn(NotificationService.DeliveryOutcome.SENT);
         when(notifications.wasAlreadySent(eq(1L), any())).thenReturn(true);
         var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(SchedulerService.class);
         var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();

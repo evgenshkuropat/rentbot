@@ -27,6 +27,19 @@ class ParserServiceSourcesTest {
     @Mock PremiumService premium;
 
     @Test
+    void unseenListingCannotBeHiddenBehindTwentyAlreadySentListings() {
+        var filter = filter("PRAHA", "Praha");
+        var rows = java.util.stream.IntStream.range(0, 21).mapToObj(i ->
+                new ListingDto("Byt 2+kk", 15000, "https://example.test/" + i, "2+kk", "Praha", null,
+                        "Sreality", LocalDateTime.now())).toList();
+        var sent = rows.subList(0, 20).stream().map(ListingDto::link).collect(java.util.stream.Collectors.toSet());
+        var result = service(true, true).filterForScheduler(rows, filter, sent);
+        assertThat(result.listings()).hasSize(20).contains(rows.get(20));
+        assertThat(result.listings().getFirst()).isEqualTo(rows.get(20));
+        assertThat(result.stats().filteredBaseSources().total()).isEqualTo(21);
+    }
+
+    @Test
     void includesBothSourcesAndRecordsRealFreeCount() throws Exception {
         UserFilter filter = filter("PRAHA", "Praha");
         ListingDto first = row("iDNES", "Praha, Dlouha", 15000);

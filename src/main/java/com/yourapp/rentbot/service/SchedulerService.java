@@ -33,6 +33,13 @@ public class SchedulerService {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicReference<SchedulerRunStats> lastRunStats =
             new AtomicReference<>(new SchedulerRunStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ListingSourceCounts.empty(), ListingSourceCounts.empty()));
+    private final AtomicReference<Map<NotificationService.DeliveryOutcome, Integer>> lastDeliveryOutcomes =
+            new AtomicReference<>(Map.of());
+
+    public Map<NotificationService.DeliveryOutcome, Integer> getLastDeliveryOutcomes() {
+        return lastDeliveryOutcomes.get();
+    }
+
     private final AtomicReference<Instant> lastCompletedAt = new AtomicReference<>();
     private final AtomicReference<Instant> startedAt = new AtomicReference<>();
 
@@ -97,6 +104,7 @@ public class SchedulerService {
 
         if (users.isEmpty()) {
             log.info("Scheduler: no active users");
+            lastDeliveryOutcomes.set(Map.of());
             updateLastRunStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ListingSourceCounts.empty(), ListingSourceCounts.empty());
             return;
         }
@@ -119,6 +127,7 @@ public class SchedulerService {
         int usersProcessed = 0;
         int usersWithMatches = 0;
         int totalCandidates = 0;
+        var deliveryOutcomes = new java.util.EnumMap<NotificationService.DeliveryOutcome, Integer>(NotificationService.DeliveryOutcome.class);
         int totalSendAttempts = 0;
         int totalSent = 0;
         int totalSkippedByLimit = 0;
@@ -149,7 +158,7 @@ public class SchedulerService {
                         log.info("Scheduler: parsed key={} listings={}", cacheKey, allListings.size());
                     }
 
-                    ParserService.FilterResult filterResult = parserService.filterForScheduler(allListings, user);
+                    ParserService.FilterResult filterResult = parserService.filterForScheduler(allListings, user, notificationService.alreadySentLinks(userId, allListings));
                     listings.addAll(filterResult.listings());
                     aggregateBase = aggregateBase.plus(filterResult.stats().filteredBaseSources());
                 } else if (premiumUser) {
@@ -170,7 +179,7 @@ public class SchedulerService {
                                 parserRuns++;
                                 log.info("Scheduler: parsed premium key={} listings={}", premiumCacheKey, premiumListings.size());
                             }
-                            ParserService.FilterResult premiumFilterResult = parserService.filterForScheduler(premiumListings, premiumFilter);
+                            ParserService.FilterResult premiumFilterResult = parserService.filterForScheduler(premiumListings, premiumFilter, notificationService.alreadySentLinks(userId, premiumListings));
                             premiumMatches = premiumFilterResult.listings();
                             aggregateBase = aggregateBase.plus(premiumFilterResult.stats().filteredBaseSources());
                             listings = interleaveUnique(premiumMatches, listings);
@@ -235,7 +244,10 @@ public class SchedulerService {
                     try {
                         totalSendAttempts++;
                         userHandledCount++;
-                        if (notificationService.sendIfNotSent(user, listing, premiumUser)) {
+                        var outcome = notificationService.sendWithOutcome(user, listing, premiumUser);
+                        if (outcome == null) outcome = NotificationService.DeliveryOutcome.FAILED;
+                        deliveryOutcomes.merge(outcome, 1, Integer::sum);
+                        if (outcome == NotificationService.DeliveryOutcome.SENT) {
                             sentForUser++;
                             totalSent++;
                             if (premiumLinks.contains(listing.link())) {
@@ -243,6 +255,7 @@ public class SchedulerService {
                             }
                         }
                     } catch (Exception e) {
+                        deliveryOutcomes.merge(NotificationService.DeliveryOutcome.FAILED, 1, Integer::sum);
                         log.error("Error sending listing to user {} link={}", userId, listing.link(), e);
                     }
                 }
@@ -276,6 +289,11 @@ public class SchedulerService {
                 aggregateBase.total(),
                 aggregateFinal.total()
         );
+
+        lastDeliveryOutcomes.set(Map.copyOf(deliveryOutcomes));
+        log.info("Scheduler delivery outcomes attempted={} outcomes={} unaccounted={}",
+                totalSendAttempts, deliveryOutcomes,
+                totalSendAttempts - deliveryOutcomes.values().stream().mapToInt(Integer::intValue).sum());
 
         log.info("Scheduler candidate accounting candidates={} attempted={} unattemptedInactive={} unattemptedLimitNew={} unattemptedLimitAlreadySent={} unattemptedProcessingError={} unaccounted={}",
                 totalCandidates, totalSendAttempts, unattemptedInactive, totalSkippedByLimit,

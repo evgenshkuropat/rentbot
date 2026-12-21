@@ -23,6 +23,72 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class PremiumNavigationTest {
+    @Test void stoppingSearchDoesNotDependOnAnsweringFeedbackAndDoesNotAskTwice() throws Exception {
+        var bot = mock(RentBot.class, CALLS_REAL_METHODS);
+        var client = mock(TelegramClient.class);
+        var repo = mock(UserFilterRepo.class);
+        var flow = mock(FlowService.class);
+        var messages = mock(com.yourapp.rentbot.i18n.MessageService.class);
+        var feedback = mock(com.yourapp.rentbot.service.SearchStopFeedbackService.class);
+        var user = new UserFilter(); user.setTelegramUserId(42L); user.setLanguage(Language.RU); user.setActive(true);
+        when(repo.findFullById(42L)).thenReturn(Optional.of(user));
+        when(repo.findById(42L)).thenReturn(Optional.of(user));
+        when(flow.pretty(user, Language.RU)).thenReturn("Filter");
+        when(feedback.create(42L)).thenReturn(7L);
+        when(feedback.question(Language.RU)).thenReturn("Why stop?");
+        ReflectionTestUtils.setField(bot, "telegramClient", client);
+        ReflectionTestUtils.setField(bot, "userFilterRepo", repo);
+        ReflectionTestUtils.setField(bot, "flowService", flow);
+        ReflectionTestUtils.setField(bot, "messageService", messages);
+        ReflectionTestUtils.setField(bot, "filterEditMode", new java.util.HashMap<>());
+        ReflectionTestUtils.setField(bot, "searchStopFeedbackService", feedback);
+        var callback = mock(CallbackQuery.class);
+        var message = mock(Message.class);
+        when(message.getChatId()).thenReturn(42L);
+        when(callback.getMessage()).thenReturn(message);
+        when(callback.getFrom()).thenReturn(new User(42L, "Test", false));
+        when(callback.getId()).thenReturn("callback");
+        when(callback.getData()).thenReturn("STOP:CONFIRM");
+        var update = new Update(); update.setCallbackQuery(callback);
+        ReflectionTestUtils.invokeMethod(bot, "onCallback", update);
+        assertThat(user.isActive()).isFalse();
+        verify(flow).save(user);
+        verify(feedback).create(42L);
+        verify(feedback, never()).answer(anyLong(), anyString());
+        ReflectionTestUtils.invokeMethod(bot, "onCallback", update);
+        verify(feedback, times(1)).create(42L);
+    }
+
+    @Test void oldRaiffeisenPaidButtonStillSubmitsRecognizedMethod() throws Exception {
+        var bot = mock(RentBot.class, CALLS_REAL_METHODS);
+        var client = mock(TelegramClient.class);
+        var metrics = mock(PremiumMetricsService.class);
+        var payments = mock(com.yourapp.rentbot.service.PremiumPaymentService.class);
+        var repo = mock(UserFilterRepo.class);
+        var user = new UserFilter(); user.setTelegramUserId(42L); user.setLanguage(Language.RU);
+        when(repo.findFullById(42L)).thenReturn(Optional.of(user));
+        when(repo.findById(42L)).thenReturn(Optional.of(user));
+        var request = new com.yourapp.rentbot.domain.PremiumPaymentRequest();
+        ReflectionTestUtils.setField(request, "id", 5L);
+        when(payments.submit(42L, "RAIFFEISEN")).thenReturn(request);
+        ReflectionTestUtils.setField(bot, "telegramClient", client);
+        ReflectionTestUtils.setField(bot, "premiumMetricsService", metrics);
+        ReflectionTestUtils.setField(bot, "premiumPaymentService", payments);
+        ReflectionTestUtils.setField(bot, "premiumViewService", new PremiumViewService());
+        ReflectionTestUtils.setField(bot, "userFilterRepo", repo);
+        var callback = mock(CallbackQuery.class);
+        var message = mock(Message.class);
+        when(message.getChatId()).thenReturn(42L);
+        when(callback.getMessage()).thenReturn(message);
+        when(callback.getFrom()).thenReturn(new User(42L, "Test", false));
+        when(callback.getId()).thenReturn("callback");
+        when(callback.getData()).thenReturn("PREMIUM:PAID:RAIFFEISENBANK");
+        var update = new Update(); update.setCallbackQuery(callback);
+        ReflectionTestUtils.invokeMethod(bot, "onCallback", update);
+        verify(payments).submit(42L, "RAIFFEISEN");
+        verify(metrics).record(42L, PremiumEvent.Type.REQUEST_SUBMITTED);
+    }
+
     @Test void freeSearchKeyboardRetainsActionsAndExplainsSecondSearchInEveryLanguage() {
         for (Language lang : Language.values()) {
             var keyboard = Keyboards.freeSearchActionsKeyboard(lang);

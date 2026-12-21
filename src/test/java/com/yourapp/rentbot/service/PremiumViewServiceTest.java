@@ -11,6 +11,23 @@ class PremiumViewServiceTest {
     private final PremiumViewService view = new PremiumViewService();
 
     @Test
+    void everyVisiblePaymentMethodCanReachARecognizedPaidCallback() {
+        for (var lang : Language.values()) {
+            for (var row : Keyboards.premiumPaymentMethodsKeyboard(lang).getKeyboard()) {
+                for (var button : row) {
+                    String method = button.getCallbackData().substring("PREMIUM:METHOD:".length());
+                    assertThat(view.isPaymentMethod(method)).isTrue();
+                    assertThat(view.paymentInstructions(lang, method)).contains("99 Kč");
+                    assertThat(Keyboards.premiumPaymentConfirmationKeyboard(view.paymentMethodTitle(method),
+                            view.paymentUrl(method), lang).getKeyboard().stream().flatMap(java.util.Collection::stream)
+                            .map(b -> b.getCallbackData()).filter(java.util.Objects::nonNull))
+                            .contains("PREMIUM:PAID:" + method);
+                }
+            }
+        }
+    }
+
+    @Test
     void ceskaSporitelnaTransferCanBeSelectedAndConfirmedInEveryLanguage() {
         assertThat(view.isPaymentMethod("CESKA_SPORITELNA")).isTrue();
         assertThat(view.paymentUrl("CESKA_SPORITELNA")).isNull();
