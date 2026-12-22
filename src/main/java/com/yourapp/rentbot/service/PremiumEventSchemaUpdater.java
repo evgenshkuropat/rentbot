@@ -1,5 +1,8 @@
 package com.yourapp.rentbot.service;
 
+import com.yourapp.rentbot.domain.PremiumEvent;
+import java.util.Arrays;
+import java.util.stream.Collectors;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.DependsOn;
@@ -24,17 +27,22 @@ public class PremiumEventSchemaUpdater implements ApplicationRunner {
                 where c.conrelid = to_regclass('premium_events') and c.contype = 'c'
                   and cardinality(c.conkey) = 1 and a.attname = 'type'
                 """);
-        LoggerFactory.getLogger(getClass()).info("Premium event schema checked constraints={} supportedTypes={}", constraints.size(), java.util.Arrays.toString(com.yourapp.rentbot.domain.PremiumEvent.Type.values()));
+        LoggerFactory.getLogger(getClass()).info("Premium event schema checked constraints={} supportedTypes={}", constraints.size(), Arrays.toString(PremiumEvent.Type.values()));
         for (var constraint : constraints) {
             String expression = (String) constraint.get("expression");
             // Touch only the enum check, preserving its existing allowed values.
-            if (expression == null || !expression.contains("OPENED")) continue;
-            if (expression.contains("SECOND_SEARCH_OFFER_SHOWN") && expression.contains("SECOND_SEARCH_OFFER_CLICKED")) continue;
+            if (expression == null || !expression.contains("'OPENED'")) continue;
+            String missingValues = Arrays.stream(PremiumEvent.Type.values())
+                    .map(type -> "'" + type.name() + "'")
+                    .filter(value -> !expression.contains(value))
+                    .collect(Collectors.joining(", "));
+            if (missingValues.isEmpty()) continue;
             String name = "\"" + ((String) constraint.get("conname")).replace("\"", "\"\"") + "\"";
             jdbc.execute("ALTER TABLE premium_events DROP CONSTRAINT " + name);
             jdbc.execute("ALTER TABLE premium_events ADD CONSTRAINT " + name + " CHECK ((" + expression
-                    + ") OR type IN ('SECOND_SEARCH_OFFER_SHOWN', 'SECOND_SEARCH_OFFER_CLICKED'))");
-            LoggerFactory.getLogger(getClass()).info("Premium event enum constraint updated for second search metrics");
+                    + ") OR type IN (" + missingValues + "))");
+            LoggerFactory.getLogger(getClass()).info("Premium event enum constraint updated constraint={} addedTypes={}",
+                    constraint.get("conname"), missingValues);
         }
     }
 }
