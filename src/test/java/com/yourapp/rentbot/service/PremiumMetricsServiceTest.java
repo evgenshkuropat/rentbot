@@ -22,6 +22,18 @@ class PremiumMetricsServiceTest {
     @Mock private PremiumSearchRepo searches;
 
     @Test
+    void successfulOpeningDoesNotHideEarlierClickWriteFailure() {
+        org.mockito.Mockito.when(events.saveAndFlush(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("Rejected",
+                        new java.sql.SQLException("Check constraint", "23514")))
+                .thenReturn(null);
+        var service = new PremiumMetricsService(events, users, searches);
+        service.record(42L, PremiumEvent.Type.CONTEXTUAL_OFFER_CLICKED);
+        service.record(42L, PremiumEvent.Type.OPENED);
+        assertThat(service.diagnostics()).contains("OPENED", "CONTEXTUAL_OFFER_CLICKED", "23514");
+    }
+
+    @Test
     void successfulSecondSearchEventHasVisibleDiagnostic() {
         var service = new PremiumMetricsService(events, users, searches);
         service.record(42L, PremiumEvent.Type.SECOND_SEARCH_OFFER_CLICKED);

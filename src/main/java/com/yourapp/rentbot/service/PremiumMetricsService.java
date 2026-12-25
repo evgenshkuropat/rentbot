@@ -11,7 +11,13 @@ import java.time.Instant;
 public class PremiumMetricsService {
     private volatile String lastWrite = "Подій після запуску ще не записували";
 
-    public String diagnostics() { return "Premium analytics v2: " + lastWrite; }
+    private volatile String lastFailure;
+
+    public String diagnostics() {
+        String failure = lastFailure;
+        return "Premium analytics v2: " + lastWrite
+                + (failure == null ? "" : "\nОстання помилка після запуску: " + failure);
+    }
 
     private final PremiumEventRepo events;
     private final UserFilterRepo users;
@@ -37,6 +43,7 @@ public class PremiumMetricsService {
             Throwable cause = e.getMostSpecificCause();
             String state = cause instanceof java.sql.SQLException sql ? sql.getSQLState() : "unknown";
             lastWrite = "помилка " + type + " / SQLSTATE=" + state;
+            lastFailure = type + " / SQLSTATE=" + state + " / " + Instant.now();
             org.slf4j.LoggerFactory.getLogger(getClass()).warn(
                     "Premium event save failed user={} type={} sqlState={} errorType={}",
                     userId, type, state, e.getClass().getSimpleName());
