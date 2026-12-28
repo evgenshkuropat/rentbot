@@ -6,41 +6,61 @@ import org.springframework.stereotype.Service;
 
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.HashMap;
+import java.util.function.LongSupplier;
 
 @Service
 public class ListingCacheService {
 
     private static final long CACHE_TTL_MILLIS = 6 * 60 * 60 * 1000L;
 
-    private final Map<String, CacheEntry> listingCache = new ConcurrentHashMap<>();
+    private final Map<String, CacheEntry> listingCache = new HashMap<>();
+    private final Map<ListingDto, String> tokens = new HashMap<>();
+    private final LongSupplier clock;
 
-    public String put(ListingDto dto) {
-        String token = UUID.randomUUID().toString().substring(0, 8);
-        listingCache.put(token, new CacheEntry(dto, System.currentTimeMillis()));
+    public ListingCacheService() {
+        this(System::currentTimeMillis);
+    }
+
+    ListingCacheService(LongSupplier clock) {
+        this.clock = clock;
+    }
+
+    public synchronized String put(ListingDto dto) {
+        long now = clock.getAsLong();
+        String token = tokens.get(dto);
+        if (token != null && now - listingCache.get(token).createdAtMillis() > CACHE_TTL_MILLIS) {
+            listingCache.remove(token);
+            token = null;
+        }
+        if (token == null) {
+            token = UUID.randomUUID().toString();
+            tokens.put(dto, token);
+        }
+        listingCache.put(token, new CacheEntry(dto, now));
         return token;
     }
 
-    public ListingDto get(String token) {
+    public synchronized ListingDto get(String token) {
         CacheEntry entry = listingCache.get(token);
-        if (entry == null) {
-            return null;
-        }
-
-        if (System.currentTimeMillis() - entry.createdAtMillis() > CACHE_TTL_MILLIS) {
+        if (entry == null) return null;
+        if (clock.getAsLong() - entry.createdAtMillis() > CACHE_TTL_MILLIS) {
             listingCache.remove(token);
+            tokens.remove(entry.listing());
             return null;
         }
-
         return entry.listing();
     }
 
     @Scheduled(fixedDelayString = "${rentbot.cache.cleanup-delay-ms:3600000}")
-    public void cleanupExpiredEntries() {
-        long cutoff = System.currentTimeMillis() - CACHE_TTL_MILLIS;
-        listingCache.entrySet().removeIf(entry -> entry.getValue().createdAtMillis() < cutoff);
+    public synchronized void cleanupExpiredEntries() {
+        long cutoff = clock.getAsLong() - CACHE_TTL_MILLIS;
+        listingCache.values().removeIf(entry -> {
+            if (entry.createdAtMillis() >= cutoff) return false;
+            tokens.remove(entry.listing());
+            return true;
+        });
     }
 
-    private record CacheEntry(ListingDto listing, long createdAtMillis) {
-    }
+    private record CacheEntry(ListingDto listing, long createdAtMillis) {}
 }

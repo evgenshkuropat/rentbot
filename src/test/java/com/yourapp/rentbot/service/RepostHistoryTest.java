@@ -25,6 +25,25 @@ class RepostHistoryTest {
     @Autowired SentLogRepo history;
     private final AtomicLong now = new AtomicLong(Instant.parse("2026-12-01T10:00:00Z").toEpochMilli());
 
+    @Test void cleanupDeletesOldestConfirmedRowsInBatchesAndKeepsBoundaryAndPending() {
+        Instant cutoff = Instant.ofEpochMilli(now.get());
+        for (int offset : List.of(-4, -3, -2, -1, 0, 1)) {
+            var row = new SentLog();
+            row.setTelegramUserId(101L);
+            row.setListingKey("key" + offset);
+            row.setSentAt(cutoff.plusSeconds(offset));
+            if (offset == -4) row.setPendingUntil(cutoff.plusSeconds(1800));
+            history.saveAndFlush(row);
+        }
+        assertThat(history.deleteExpiredBatch(cutoff, 2)).isEqualTo(2);
+        assertThat(history.findAll()).extracting(SentLog::getListingKey)
+                .containsExactlyInAnyOrder("key-4", "key-1", "key0", "key1");
+        assertThat(history.deleteExpiredBatch(cutoff, 2)).isEqualTo(1);
+        assertThat(history.deleteExpiredBatch(cutoff, 2)).isZero();
+        assertThat(history.findAll()).extracting(SentLog::getListingKey)
+                .containsExactlyInAnyOrder("key-4", "key0", "key1");
+    }
+
     private NotificationService service() {
         var cache = mock(ListingCacheService.class);
         when(cache.put(any())).thenReturn("token");

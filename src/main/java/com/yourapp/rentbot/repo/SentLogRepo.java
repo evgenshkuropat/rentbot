@@ -27,7 +27,14 @@ public interface SentLogRepo extends JpaRepository<SentLog, Long> {
     boolean existsByTelegramUserIdAndListingKey(Long telegramUserId, String listingKey);
 
     @Transactional
-    long deleteBySentAtBefore(Instant cutoff);
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = """
+            delete from sent_log where pending_until is null and sent_at < :cutoff and id in (
+                select id from sent_log where pending_until is null and sent_at < :cutoff
+                order by sent_at, id limit :batchSize
+            )
+            """, nativeQuery = true)
+    int deleteExpiredBatch(@Param("cutoff") Instant cutoff, @Param("batchSize") int batchSize);
 
     @Transactional
     @org.springframework.data.jpa.repository.Modifying

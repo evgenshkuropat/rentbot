@@ -38,7 +38,7 @@ public class RealFreeParser {
             "\\b(spolubydleni|pronajem (?:samostatneho )?pokoje|samostatny pokoj|pokoj k pronajmu)\\b|^pokoj\\b");
     private final Map<String, CacheEntry> cache = new HashMap<>();
     private long blockedUntil;
-    private final Map<String, DetailEntry> detailCache = new HashMap<>();
+    private final DetailCache<DetailEntry> detailCache = new DetailCache<>(this::isFresh);
 
     public RealFreeParser() { this(System::currentTimeMillis); }
 
@@ -269,15 +269,19 @@ public class RealFreeParser {
         return label.contains("garson") ? "1+kk" : null;
     }
 
-    private DetailEntry detailFor(String link, DetailBudget budget) {
-        long now = clock.getAsLong();
-        DetailEntry cached = detailCache.get(link);
-        long ttl = cached == null ? 0 : switch (cached.availability()) {
+    private boolean isFresh(DetailEntry cached) {
+        long ttl = switch (cached.availability()) {
             case ACTIVE -> ACTIVE_STATUS_TTL_MS;
             case INACTIVE -> Duration.ofHours(1).toMillis();
             case UNKNOWN -> UNKNOWN_STATUS_TTL_MS;
         };
-        if (cached != null && now - cached.loadedAt() < ttl) {
+        return clock.getAsLong() - cached.loadedAt() < ttl;
+    }
+
+    private DetailEntry detailFor(String link, DetailBudget budget) {
+        long now = clock.getAsLong();
+        DetailEntry cached = detailCache.get(link);
+        if (cached != null) {
             log.info("RealFree detail cache url={} layout={} status={}", link, cached.layout(), cached.availability());
             return cached;
         }

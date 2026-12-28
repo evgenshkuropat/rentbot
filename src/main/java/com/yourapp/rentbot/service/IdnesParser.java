@@ -57,7 +57,7 @@ public class IdnesParser {
     private final AtomicInteger consecutiveRateLimits = new AtomicInteger(0);
     private final SourceListingCache searchCache;
     private final java.util.function.LongSupplier clock;
-    private final Map<String, CachedDetail> detailCache = new ConcurrentHashMap<>();
+    private final DetailCache<CachedDetail> detailCache = new DetailCache<>(this::isFresh);
 
     public IdnesParser() { this(System::currentTimeMillis); }
 
@@ -202,7 +202,7 @@ public class IdnesParser {
                 continue;
             }
 
-            boolean detailWasCached = isFresh(detailCache.get(absoluteLink));
+            boolean detailWasCached = detailCache.get(absoluteLink) != null;
             boolean incomplete = priceCzk <= 0 || locality.isBlank() || layout == null;
             if (incomplete && detailRequestsPaused) detailCooldownSkipped++;
             else if (incomplete && !detailWasCached && detailFetches >= MAX_DETAIL_REQUESTS_PER_SEARCH) detailBudgetSkipped++;
@@ -439,7 +439,7 @@ public class IdnesParser {
         }
 
         CachedDetail cached = detailCache.get(url);
-        if (isFresh(cached)) {
+        if (cached != null) {
             return cached.fields();
         }
 

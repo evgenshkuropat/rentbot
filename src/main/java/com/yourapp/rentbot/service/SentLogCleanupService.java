@@ -15,6 +15,9 @@ public class SentLogCleanupService {
 
     private static final Logger log = LoggerFactory.getLogger(SentLogCleanupService.class);
 
+    private static final int BATCH_SIZE = 1000;
+    private static final int MAX_BATCHES = 200;
+
     private final SentLogRepo sentLogRepo;
     private final int retentionDays;
 
@@ -30,7 +33,16 @@ public class SentLogCleanupService {
     @Scheduled(cron = "0 0 3 * * *")
     public void cleanupOldSentLogs() {
         Instant cutoff = Instant.now().minus(retentionDays, ChronoUnit.DAYS);
-        long deleted = sentLogRepo.deleteBySentAtBefore(cutoff);
+        // Each repository call commits independently to bound lock duration.
+        int deleted = 0;
+        for (int batch = 0; batch < MAX_BATCHES; batch++) {
+            int rows = sentLogRepo.deleteExpiredBatch(cutoff, BATCH_SIZE);
+            deleted += rows;
+            if (rows < BATCH_SIZE) break;
+        }
+        if (deleted == MAX_BATCHES * BATCH_SIZE) {
+            log.warn("Sent log cleanup reached daily limit, check retention backlog: deletedRows={}", deleted);
+        }
 
         log.info("Sent log cleanup completed: retentionDays={}, deletedRows={}", retentionDays, deleted);
     }
