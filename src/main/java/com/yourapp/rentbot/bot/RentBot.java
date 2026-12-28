@@ -2286,7 +2286,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
             boolean premiumUser = premiumService.isActive(user);
             int quietDays = premiumUser ? 4 : 7;
-            if (sentLogRepo.existsByTelegramUserIdAndSentAtAfter(
+            if (sentLogRepo.existsByTelegramUserIdAndSentAtAfterAndPendingUntilIsNull(
                     targetUserId,
                     now.minus(java.time.Duration.ofDays(quietDays)))) {
                 result.skipped++;
@@ -2490,8 +2490,8 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     }
 
     private String sentListingsText(Long telegramUserId) {
-        long total = sentLogRepo.countByTelegramUserId(telegramUserId);
-        var recent = sentLogRepo.findTop8ByTelegramUserIdOrderBySentAtDesc(telegramUserId);
+        long total = sentLogRepo.countByTelegramUserIdAndPendingUntilIsNull(telegramUserId);
+        var recent = sentLogRepo.findTop8ByTelegramUserIdAndPendingUntilIsNullOrderBySentAtDesc(telegramUserId);
         if (recent.isEmpty()) {
             return "📬 Надіслані оголошення\n\nДля користувача " + telegramUserId + " ще немає записів.";
         }
@@ -2893,11 +2893,14 @@ Please verify the information yourself — the bot only shares a useful source.
     private String deliveryOutcomeStats() {
         var outcomes = schedulerService.getLastDeliveryOutcomes();
         return "Результати перевірок останнього циклу:"
-                + "\nВже надсилали: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.ALREADY_SENT, 0)
+                + "\nВже надсилали або зарезервовано: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.ALREADY_SENT, 0)
                 + "\nНедоступні або статус не підтверджено: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.UNAVAILABLE, 0)
                 + "\nНеактивний пошук: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.INACTIVE_USER, 0)
                 + "\nНекоректне посилання: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.INVALID_LINK, 0)
                 + "\nБот заблокований: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.BLOCKED, 0)
+                + "\nВідкладено через ліміт Telegram: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.RATE_LIMITED, 0)
+                + "\nРезультат надсилання невідомий: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.UNCERTAIN, 0)
+                + "\nНадіслано без підтвердження в БД: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.SENT_UNRECORDED, 0)
                 + "\nПомилка надсилання або запису результату: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.FAILED, 0);
     }
 

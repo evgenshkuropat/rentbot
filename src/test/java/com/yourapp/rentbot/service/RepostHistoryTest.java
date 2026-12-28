@@ -53,10 +53,35 @@ class RepostHistoryTest {
         assertThat(next.alreadySentLinks(101L, rows)).containsExactlyInAnyOrder(original.link(), repost.link());
         assertThat(next.alreadySentLinks(102L, rows)).isEmpty();
         assertThat(next.sendWithOutcome(user, repost, false)).isEqualTo(NotificationService.DeliveryOutcome.ALREADY_SENT);
-        assertThat(history.countByTelegramUserId(101L)).isOne();
+        assertThat(history.countByTelegramUserIdAndPendingUntilIsNull(101L)).isOne();
         now.incrementAndGet();
         assertThat(next.alreadySentLinks(101L, rows)).containsExactly(original.link());
         assertThat(next.sendIfNotSent(user, repost)).isTrue();
+    }
+
+    @Test void interruptedDeliverySurvivesRestartWithoutBeingCountedAsSuccess() {
+        var user = new UserFilter();
+        user.setActive(true);
+        user.setTelegramUserId(101L);
+        var row = flat("a", 15000, "Praha, Dlouhá 12", "Byt 50 m²");
+        var pending = new SentLog();
+        pending.setTelegramUserId(101L);
+        pending.setListingKey(row.link());
+        pending.setFlatFingerprint(ListingIdentity.fingerprint(row));
+        pending.setSentAt(Instant.ofEpochMilli(now.get()));
+        pending.setPendingUntil(pending.getSentAt().plusSeconds(1800));
+        history.saveAndFlush(pending);
+        assertThat(history.countByTelegramUserIdAndPendingUntilIsNull(101L)).isZero();
+        assertThat(history.countBySentAtAfterAndPendingUntilIsNull(Instant.EPOCH)).isZero();
+        assertThat(history.findTop8ByTelegramUserIdAndPendingUntilIsNullOrderBySentAtDesc(101L)).isEmpty();
+        var restarted = service();
+        now.addAndGet(1_799_999);
+        restarted.releaseExpiredReservations();
+        assertThat(restarted.sendWithOutcome(user, row, false)).isEqualTo(NotificationService.DeliveryOutcome.ALREADY_SENT);
+        now.incrementAndGet();
+        restarted.releaseExpiredReservations();
+        assertThat(restarted.sendIfNotSent(user, row)).isTrue();
+        assertThat(history.countByTelegramUserIdAndPendingUntilIsNull(101L)).isOne();
     }
 
     @Test void legacyRowsStillMatchOnlyTheirOwnLink() {

@@ -39,7 +39,7 @@ class NotificationServiceTest {
         when(sentLogRepo.save(any())).thenThrow(new IllegalStateException("History unavailable"));
 
         assertThat(service().sendWithOutcome(activeUser(100L), row, false))
-                .isEqualTo(NotificationService.DeliveryOutcome.FAILED);
+                .isEqualTo(NotificationService.DeliveryOutcome.SENT_UNRECORDED);
         verify(telegramClient).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
         org.mockito.Mockito.verifyNoMoreInteractions(telegramClient);
         verify(sentLogRepo).save(any());
@@ -50,7 +50,7 @@ class NotificationServiceTest {
         var row = listing("https://example.test/failed");
         when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class)))
                 .thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("Server error"));
-        assertThat(service().sendWithOutcome(activeUser(100L), row, false)).isEqualTo(NotificationService.DeliveryOutcome.FAILED);
+        assertThat(service().sendWithOutcome(activeUser(100L), row, false)).isEqualTo(NotificationService.DeliveryOutcome.UNCERTAIN);
         verify(sentLogRepo, org.mockito.Mockito.never()).save(any());
     }
 
@@ -134,18 +134,39 @@ class NotificationServiceTest {
     }
 
     @Test
-    void doesNotCacheUnrelatedTelegramErrorsOrMarkFailedTextAsSent() throws Exception {
-        var service = service();
+    void photoRateLimitPausesDeliveriesAndOffersWithoutTextFallback() throws Exception {
+        var now = new java.util.concurrent.atomic.AtomicLong(1);
+        var service = new NotificationService(telegramClient, sentLogRepo, userFilterRepo,
+                listingCacheService, realFreeParser, now::get);
         var row = photoListing("https://images.example/flat.jpg");
         when(listingCacheService.put(any())).thenReturn("token");
+        var api = org.mockito.Mockito.mock(org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException.class);
+        when(api.getErrorCode()).thenReturn(429);
+        when(api.getParameters()).thenReturn(new org.telegram.telegrambots.meta.api.objects.ResponseParameters(null, 17));
         when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class)))
-                .thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("[429] Too Many Requests"));
-        when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class)))
-                .thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("Connection failed"));
-        assertThat(service.sendIfNotSent(activeUser(204), row)).isFalse();
+                .thenThrow(api).thenReturn(null);
+        assertThat(service.sendWithOutcome(activeUser(204), row, false)).isEqualTo(NotificationService.DeliveryOutcome.RATE_LIMITED);
+        verify(sentLogRepo).delete(any());
+        now.addAndGet(16_999);
         assertThat(service.sendIfNotSent(activeUser(205), row)).isFalse();
+        assertThat(service.sendPremiumOffer(activeUser(205), "Premium", null)).isFalse();
+        verify(telegramClient, org.mockito.Mockito.never()).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class));
+        verify(telegramClient).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
+        now.incrementAndGet();
+        assertThat(service.sendIfNotSent(activeUser(204), row)).isTrue();
         verify(telegramClient, org.mockito.Mockito.times(2)).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
-        verify(sentLogRepo, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void photoTimeoutKeepsReservationWithoutSendingAnotherMessage() throws Exception {
+        var row = photoListing("https://images.example/flat.jpg");
+        when(listingCacheService.put(row)).thenReturn("token");
+        when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class)))
+                .thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("Read timed out"));
+        assertThat(service().sendWithOutcome(activeUser(204), row, false)).isEqualTo(NotificationService.DeliveryOutcome.UNCERTAIN);
+        verify(telegramClient, org.mockito.Mockito.never()).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class));
+        verify(sentLogRepo).saveAndFlush(any());
+        verify(sentLogRepo, org.mockito.Mockito.never()).delete(any());
     }
 
     @Test

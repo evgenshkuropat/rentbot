@@ -29,12 +29,17 @@ public interface SentLogRepo extends JpaRepository<SentLog, Long> {
     @Transactional
     long deleteBySentAtBefore(Instant cutoff);
 
-    long countBySentAtAfter(Instant cutoff);
+    @Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("delete from SentLog s where s.pendingUntil <= :now")
+    int releaseExpired(@Param("now") Instant now);
 
-    boolean existsByTelegramUserIdAndSentAtAfter(Long telegramUserId, Instant cutoff);
+    long countBySentAtAfterAndPendingUntilIsNull(Instant cutoff);
 
-    long countByTelegramUserId(Long telegramUserId);
+    boolean existsByTelegramUserIdAndSentAtAfterAndPendingUntilIsNull(Long telegramUserId, Instant cutoff);
 
-    List<SentLog> findTop8ByTelegramUserIdOrderBySentAtDesc(Long telegramUserId);
+    long countByTelegramUserIdAndPendingUntilIsNull(Long telegramUserId);
+
+    List<SentLog> findTop8ByTelegramUserIdAndPendingUntilIsNullOrderBySentAtDesc(Long telegramUserId);
 
 }

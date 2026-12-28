@@ -91,6 +91,7 @@ public class SchedulerService {
 
     private void runScheduler() {
         long cycleStart = System.nanoTime();
+        notificationService.releaseExpiredReservations();
         parserService.resetBazosRateLimitCycle();
         parserService.resetSrealityTemporaryUnavailableCycle();
 
@@ -274,7 +275,8 @@ public class SchedulerService {
                                 : notificationService.sendWithOutcome(user, listing, premiumUser);
                         if (outcome == null) outcome = NotificationService.DeliveryOutcome.FAILED;
                         deliveryOutcomes.merge(outcome, 1, Integer::sum);
-                        if (outcome == NotificationService.DeliveryOutcome.SENT) {
+                        if (outcome == NotificationService.DeliveryOutcome.SENT
+                                || outcome == NotificationService.DeliveryOutcome.SENT_UNRECORDED) {
                             long sentAt = System.nanoTime();
                             if (firstSentMs < 0) firstSentMs = NANOSECONDS.toMillis(sentAt - cycleStart);
                             Long ready = readyAt.get(listing);

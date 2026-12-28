@@ -9,7 +9,8 @@ import java.time.Instant;
         indexes = {
                 @Index(name = "idx_sent_log_sent_at", columnList = "sent_at"),
                 @Index(name = "idx_sent_log_user_sent_at", columnList = "telegram_user_id, sent_at"),
-                @Index(name = "idx_sent_log_user_flat_time", columnList = "telegram_user_id, flat_fingerprint, sent_at")
+                @Index(name = "idx_sent_log_user_flat_time", columnList = "telegram_user_id, flat_fingerprint, sent_at"),
+                @Index(name = "idx_sent_log_pending_until", columnList = "pending_until")
         },
         uniqueConstraints = @UniqueConstraint(
                 name = "uk_sent_user_listing",
@@ -37,6 +38,13 @@ public class SentLog {
 
     @Column(name="sent_at", nullable = false)
     private Instant sentAt = Instant.now();
+
+    // Null for confirmed deliveries, including all records written before reservations.
+    @Column(name="pending_until")
+    private Instant pendingUntil;
+
+    public Instant getPendingUntil() { return pendingUntil; }
+    public void setPendingUntil(Instant pendingUntil) { this.pendingUntil = pendingUntil; }
 
     public Long getId() { return id; }
 

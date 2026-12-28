@@ -26,6 +26,7 @@ public class NotificationService {
     private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
 
     private final TelegramClient telegramClient;
+    private final TelegramBackoff backoff;
     private final SentLogRepo sentLogRepo;
     private final UserFilterRepo userFilterRepo;
     private final ListingCacheService listingCacheService;
@@ -59,6 +60,7 @@ public class NotificationService {
                         ListingCacheService listingCacheService, RealFreeParser realFreeParser,
                         java.util.function.LongSupplier clock) {
         this.clock = clock;
+        this.backoff = new TelegramBackoff(clock);
         this.telegramClient = telegramClient;
         this.sentLogRepo = sentLogRepo;
         this.userFilterRepo = userFilterRepo;
@@ -70,7 +72,7 @@ public class NotificationService {
         return sendIfNotSent(user, listing, false);
     }
 
-    public enum DeliveryOutcome { SENT, ALREADY_SENT, UNAVAILABLE, INACTIVE_USER, INVALID_LINK, BLOCKED, FAILED }
+    public enum DeliveryOutcome { SENT, ALREADY_SENT, UNAVAILABLE, INACTIVE_USER, INVALID_LINK, BLOCKED, RATE_LIMITED, UNCERTAIN, SENT_UNRECORDED, FAILED }
 
     public boolean sendIfNotSent(UserFilter user, ListingDto listing, boolean premiumUser) {
         return sendWithOutcome(user, listing, premiumUser) == DeliveryOutcome.SENT;
@@ -88,6 +90,7 @@ public class NotificationService {
             return DeliveryOutcome.INVALID_LINK;
         }
 
+        if (backoff.paused()) return DeliveryOutcome.RATE_LIMITED;
         if (wasAlreadySent(chatId, listing)) {
             return DeliveryOutcome.ALREADY_SENT;
         }
@@ -103,6 +106,20 @@ public class NotificationService {
         String token = listingCacheService.put(listing);
         String link = listing.link();
 
+        SentLog reservation = new SentLog();
+        reservation.setTelegramUserId(chatId);
+        reservation.setListingKey(key);
+        reservation.setFlatFingerprint(fingerprint(listing));
+        Instant started = Instant.ofEpochMilli(clock.getAsLong());
+        reservation.setSentAt(started);
+        reservation.setPendingUntil(started.plus(30, ChronoUnit.MINUTES));
+        try {
+            // Commit the unique user/link reservation before contacting Telegram.
+            sentLogRepo.saveAndFlush(reservation);
+        } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
+            if (sentLogRepo.existsByTelegramUserIdAndListingKey(chatId, key)) return DeliveryOutcome.ALREADY_SENT;
+            throw conflict;
+        }
         try {
             boolean photoSent = false;
             if (hasUsablePhotoUrl(listing.photoUrl()) && !isFailedPhotoCached(listing.photoUrl())) {
@@ -120,45 +137,53 @@ public class NotificationService {
                     photoSent = true;
 
                 } catch (TelegramApiException e) {
-                    String msg = e.getMessage();
-
-                    if (isBlockedByUser(msg)) {
-                        deactivateUser(user, chatId);
-                        return DeliveryOutcome.BLOCKED;
-                    }
-
-                    if (isPhotoDownloadFailure(msg)) {
-                        rememberFailedPhoto(listing.photoUrl());
-                        log.warn("Listing photo unavailable, cached for 30 minutes; falling back to text: link={}", listing.link());
-                    } else {
-                        log.warn("Listing photo send failed, falling back to text: link={}", listing.link(), e);
-                    }
-                } catch (Exception e) {
-                    log.warn("Unexpected listing photo send failure, falling back to text: link={}", listing.link(), e);
+                    // Only a definite photo rejection makes an immediate text fallback safe.
+                    if (!isPhotoDownloadFailure(e.getMessage()) || TelegramBackoff.isLimited(e)) throw e;
+                    rememberFailedPhoto(listing.photoUrl());
+                    log.warn("Listing photo unavailable, cached for 30 minutes; falling back to text");
                 }
             }
 
             if (!photoSent) {
                 sendTextFallback(chatId, card, token, link, lang);
             }
-            // A persistence error after Telegram accepted the message must never trigger text fallback.
-            saveSent(chatId, listing);
-            return DeliveryOutcome.SENT;
-
         } catch (TelegramApiException e) {
-            String msg = e.getMessage();
-
-            if (isBlockedByUser(msg)) {
+            if (backoff.observe(e)) {
+                sentLogRepo.delete(reservation);
+                return DeliveryOutcome.RATE_LIMITED;
+            }
+            if (isBlockedByUser(e.getMessage())) {
+                sentLogRepo.delete(reservation);
                 deactivateUser(user, chatId);
                 return DeliveryOutcome.BLOCKED;
             }
-
-            log.warn("Listing notification failed: link={}, error={}", listing.link(), msg, e);
-        } catch (Exception e) {
-            log.error("Unexpected listing notification failure: link={}", listing.link(), e);
+            if (e instanceof org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException api
+                    && api.getErrorCode() != null && api.getErrorCode() >= 400 && api.getErrorCode() < 500) {
+                sentLogRepo.delete(reservation);
+                log.warn("Telegram rejected listing code={}", api.getErrorCode());
+                return DeliveryOutcome.FAILED;
+            }
+            log.warn("Telegram delivery uncertain; keeping reservation errorType={}", e.getClass().getSimpleName());
+            return DeliveryOutcome.UNCERTAIN;
+        } catch (RuntimeException e) {
+            log.warn("Unexpected Telegram delivery error; keeping reservation errorType={}", e.getClass().getSimpleName());
+            return DeliveryOutcome.UNCERTAIN;
         }
 
-        return DeliveryOutcome.FAILED;
+        reservation.setPendingUntil(null);
+        reservation.setSentAt(Instant.ofEpochMilli(clock.getAsLong()));
+        try {
+            sentLogRepo.save(reservation);
+            return DeliveryOutcome.SENT;
+        } catch (RuntimeException e) {
+            log.error("Telegram accepted listing but history confirmation failed reservationId={}", reservation.getId(), e);
+            return DeliveryOutcome.SENT_UNRECORDED;
+        }
+    }
+
+    void releaseExpiredReservations() {
+        int released = sentLogRepo.releaseExpired(Instant.ofEpochMilli(clock.getAsLong()));
+        if (released > 0) log.warn("Telegram expired reservations released count={}", released);
     }
 
     public boolean isAvailableForDelivery(ListingDto listing) {
@@ -197,7 +222,7 @@ public class NotificationService {
     }
 
     public boolean sendPremiumOffer(UserFilter user, String text, Language language) {
-        if (user == null || user.getTelegramUserId() == null || text == null || text.isBlank()) {
+        if (backoff.paused() || user == null || user.getTelegramUserId() == null || text == null || text.isBlank()) {
             return false;
         }
 
@@ -209,6 +234,7 @@ public class NotificationService {
                     .build());
             return true;
         } catch (TelegramApiException e) {
+            if (backoff.observe(e)) return false;
             if (isBlockedByUser(e.getMessage())) {
                 deactivateUser(user, user.getTelegramUserId());
             } else {
@@ -294,15 +320,6 @@ public class NotificationService {
                 || lower.contains("chat not found");
     }
 
-    private void saveSent(Long telegramUserId, ListingDto listing) {
-        SentLog log = new SentLog();
-        log.setTelegramUserId(telegramUserId);
-        log.setListingKey(listing.link());
-        log.setFlatFingerprint(fingerprint(listing));
-        log.setSentAt(Instant.ofEpochMilli(clock.getAsLong()));
-        sentLogRepo.save(log);
-    }
-
     private String displaySource(String source, Language lang) {
         if (source == null || source.isBlank()) {
             return "—";
@@ -347,7 +364,7 @@ public class NotificationService {
     }
 
     public long countSentSince(java.time.Instant cutoff) {
-        return sentLogRepo.countBySentAtAfter(cutoff);
+        return sentLogRepo.countBySentAtAfterAndPendingUntilIsNull(cutoff);
     }
 
     private String formatAddedAt(java.time.LocalDateTime time, Language lang) {
