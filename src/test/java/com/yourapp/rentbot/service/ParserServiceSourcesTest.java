@@ -58,6 +58,38 @@ class ParserServiceSourcesTest {
     }
 
     @Test
+    void fifthUnseenListingSurvivesDiversificationAcrossSentSources() {
+        var rows = new java.util.ArrayList<ListingDto>();
+        for (String source : List.of("Sreality", "Bezrealitky", "RealFree", "Bazos", "iDNES")) {
+            for (int i = 0; i < 5; i++) {
+                rows.add(new ListingDto("Byt", 15000, "https://example.test/" + source + i,
+                        "2+kk", "Praha", null, source, null));
+            }
+        }
+        var sent = rows.stream().skip(5).map(ListingDto::link).collect(java.util.stream.Collectors.toSet());
+        var result = service(true, true).filterForScheduler(rows, filter("PRAHA", "Praha"), sent);
+        assertThat(result.listings()).hasSize(20);
+        assertThat(result.listings().subList(0, 5)).containsExactlyInAnyOrderElementsOf(rows.subList(0, 5));
+        assertThat(result.stats().filteredBaseSources().total()).isEqualTo(25);
+    }
+
+    @Test
+    void fullUnseenPageKeepsSourceDiversityAndExcludesSentLinks() {
+        var rows = new java.util.ArrayList<ListingDto>();
+        for (int i = 0; i < 21; i++) {
+            rows.add(new ListingDto("Byt", 15000, "https://example.test/" + i,
+                    "2+kk", "Praha", null, "Sreality", null));
+        }
+        var other = row("Bazos", "Praha", 15000);
+        var old = row("RealFree", "Praha", 15000);
+        rows.add(other);
+        rows.add(old);
+        var result = service(true, true).filterForScheduler(rows, filter("PRAHA", "Praha"), java.util.Set.of(old.link()));
+        assertThat(result.listings()).hasSize(20).doesNotContain(old);
+        assertThat(result.listings().subList(0, 5)).contains(other);
+    }
+
+    @Test
     void unseenListingCannotBeHiddenBehindTwentyAlreadySentListings() {
         var filter = filter("PRAHA", "Praha");
         var rows = java.util.stream.IntStream.range(0, 21).mapToObj(i ->

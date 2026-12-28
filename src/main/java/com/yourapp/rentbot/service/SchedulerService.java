@@ -147,6 +147,7 @@ public class SchedulerService {
                 boolean premiumUser = premiumService.isActive(user);
 
                 List<ListingDto> listings = new ArrayList<>();
+                Set<String> sentLinks = new HashSet<>();
                 if (user.isActive()) {
                     String cacheKey = cacheKey(user);
                     List<ListingDto> allListings = listingsCache.get(cacheKey);
@@ -158,7 +159,8 @@ public class SchedulerService {
                         log.info("Scheduler: parsed key={} listings={}", cacheKey, allListings.size());
                     }
 
-                    ParserService.FilterResult filterResult = parserService.filterForScheduler(allListings, user, notificationService.alreadySentLinks(userId, allListings));
+                    sentLinks.addAll(notificationService.alreadySentLinks(userId, allListings));
+                    ParserService.FilterResult filterResult = parserService.filterForScheduler(allListings, user, sentLinks);
                     listings.addAll(filterResult.listings());
                     aggregateBase = aggregateBase.plus(filterResult.stats().filteredBaseSources());
                 } else if (premiumUser) {
@@ -179,7 +181,8 @@ public class SchedulerService {
                                 parserRuns++;
                                 log.info("Scheduler: parsed premium key={} listings={}", premiumCacheKey, premiumListings.size());
                             }
-                            ParserService.FilterResult premiumFilterResult = parserService.filterForScheduler(premiumListings, premiumFilter, notificationService.alreadySentLinks(userId, premiumListings));
+                            sentLinks.addAll(notificationService.alreadySentLinks(userId, premiumListings));
+                            ParserService.FilterResult premiumFilterResult = parserService.filterForScheduler(premiumListings, premiumFilter, sentLinks);
                             premiumMatches = premiumFilterResult.listings();
                             aggregateBase = aggregateBase.plus(premiumFilterResult.stats().filteredBaseSources());
                             listings = interleaveUnique(premiumMatches, listings);
@@ -196,7 +199,7 @@ public class SchedulerService {
                 }
 
                 if (premiumUser) {
-                    listings = prioritizeOwnerListings(listings);
+                    listings = prioritizeOwnerListings(listings, sentLinks);
                 }
 
                 usersWithMatches++;
@@ -391,9 +394,10 @@ public class SchedulerService {
         target.add(listing);
     }
 
-    private List<ListingDto> prioritizeOwnerListings(List<ListingDto> listings) {
+    private List<ListingDto> prioritizeOwnerListings(List<ListingDto> listings, Set<String> sentLinks) {
         return listings.stream()
-                .sorted(Comparator.comparingInt(this::ownerPriority).reversed())
+                .sorted(Comparator.comparing((ListingDto listing) -> sentLinks.contains(listing.link()))
+                        .thenComparing(Comparator.comparingInt(this::ownerPriority).reversed()))
                 .toList();
     }
 

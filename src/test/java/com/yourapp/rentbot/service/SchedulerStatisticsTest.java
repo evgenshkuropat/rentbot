@@ -78,6 +78,26 @@ class SchedulerStatisticsTest {
     }
 
     @Test
+    void premiumOwnerPriorityDoesNotMoveSentOwnersAheadOfNewListings() throws Exception {
+        var user = user(1);
+        var oldOwner = ListingSourceCountsTest.row("Owner");
+        var fresh = ListingSourceCountsTest.row("Sreality");
+        var rows = List.of(fresh, oldOwner);
+        var sent = java.util.Set.of(oldOwner.link());
+        when(users.findAllActiveFull()).thenReturn(List.of(user));
+        when(premium.isActive(user)).thenReturn(true);
+        when(parsers.fetchListingsForFilter(user)).thenReturn(rows);
+        when(notifications.alreadySentLinks(1L, rows)).thenReturn(sent);
+        when(parsers.filterForScheduler(rows, user, sent)).thenReturn(result(rows));
+        when(notifications.sendWithOutcome(user, fresh, true)).thenReturn(NotificationService.DeliveryOutcome.SENT);
+        when(notifications.sendWithOutcome(user, oldOwner, true)).thenReturn(NotificationService.DeliveryOutcome.ALREADY_SENT);
+        scheduler().tick();
+        var order = inOrder(notifications);
+        order.verify(notifications).sendWithOutcome(user, fresh, true);
+        order.verify(notifications).sendWithOutcome(user, oldOwner, true);
+    }
+
+    @Test
     void overlappingPremiumSearchesCountEachFinalListingOnlyOnce() throws Exception {
         UserFilter user = user(1);
         PremiumSearch search = new PremiumSearch();

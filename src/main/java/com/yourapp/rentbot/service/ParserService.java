@@ -291,11 +291,10 @@ public class ParserService {
                 .filter(x -> matchesRegion(x, regionTitle, regionCode))
                 .filter(x -> matchesRegionGroup(x.locality(), groupCode))
                 .filter(x -> x.priceCzk() == 0 || x.priceCzk() >= 3000)
-                .sorted(Comparator.comparing((ListingDto x) -> x.link() != null && alreadySent.contains(x.link()))
-                        .thenComparing(Comparator.comparingInt((ListingDto x) -> listingScore(x, filter)).reversed()))
+                .sorted(Comparator.comparingInt((ListingDto x) -> listingScore(x, filter)).reversed())
                 .toList();
 
-        List<ListingDto> filtered = diversifyBySource(filteredBase, 4, 20);
+        List<ListingDto> filtered = selectUnseenFirst(filteredBase, alreadySent, 4, 20);
         logFilterDiagnosticsBySource(all, filter, regionTitle, regionCode, needLayout, maxPrice, groupCode);
         if (ListingSourceCounts.from(all).realfree() > 0) {
             log.info("RealFree selection user={} region={} group={} input={} afterFilters={} afterDiversify={}",
@@ -816,6 +815,28 @@ public class ParserService {
         }
 
         return null;
+    }
+
+    private List<ListingDto> selectUnseenFirst(List<ListingDto> ranked, Set<String> alreadySent,
+                                               int maxPerSource, int totalLimit) {
+        if (alreadySent.isEmpty()) return diversifyBySource(ranked, maxPerSource, totalLimit);
+
+        List<ListingDto> unseen = new ArrayList<>();
+        List<ListingDto> sent = new ArrayList<>();
+        for (ListingDto listing : ranked) {
+            if (listing.link() != null && alreadySent.contains(listing.link())) {
+                sent.add(listing);
+            } else {
+                unseen.add(listing);
+            }
+        }
+
+        // Complete both diversification passes for unseen listings before filling spare slots.
+        List<ListingDto> result = diversifyBySource(unseen, maxPerSource, totalLimit);
+        if (result.size() < totalLimit && !sent.isEmpty()) {
+            result.addAll(diversifyBySource(sent, maxPerSource, totalLimit - result.size()));
+        }
+        return result;
     }
 
     private List<ListingDto> diversifyBySource(List<ListingDto> input, int maxPerSource, int totalLimit) {
