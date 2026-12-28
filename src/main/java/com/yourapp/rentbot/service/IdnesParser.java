@@ -69,8 +69,6 @@ public class IdnesParser {
     private static final Pattern RENTAL_DETAIL_PATH = Pattern.compile(
             "^/(?:s/)?detail/pronajem/(?:byt|pokoj)/[^/]+/[^/]+/?$");
 
-    private static final Pattern LAYOUT_PATTERN =
-            Pattern.compile("(\\d+\\s*\\+\\s*(kk|\\d+))", Pattern.CASE_INSENSITIVE);
 
     private static final Pattern PRICE_PATTERN =
             Pattern.compile("(?<![\\d.,])(\\d{1,3}(?:[ .]\\d{3})+|\\d+)\\s*(?:Kč|Kc|CZK)(?!\\p{L})", Pattern.CASE_INSENSITIVE);
@@ -177,9 +175,9 @@ public class IdnesParser {
             if (locality.isBlank()) locality = extractLocality(title);
             if (!locality.isBlank()) cardLocalityFilled++;
 
-            String layout = extractLayout(title);
+            String layout = RentalText.layout(title);
             if (layout == null) {
-                layout = extractLayout(wholeText);
+                layout = RentalText.layout(wholeText);
             }
 
             String photoUrl = extractPhoto(card);
@@ -368,7 +366,7 @@ public class IdnesParser {
             value = value.replaceFirst("(?iu)^(?:adresa|lokalita)\\s*:\\s*", "")
                     .replaceFirst("^[^\\p{L}\\p{N}]+", "").trim();
             if (value.isBlank() || value.length() > 200 || !value.matches(".*\\p{L}.*")) continue;
-            if (PRICE_PATTERN.matcher(value).find() || LAYOUT_PATTERN.matcher(value).find()
+            if (PRICE_PATTERN.matcher(value).find() || RentalText.LAYOUT.matcher(value).find()
                     || value.matches("(?iu).*\\b(?:m2|m²|zobrazit|mapa|mapě|kontakt)\\b.*")) continue;
             return value;
         }
@@ -454,7 +452,7 @@ public class IdnesParser {
             String text = doc.text();
             int priceCzk = extractPrice(text);
             String locality = extractLocality(text);
-            String layout = extractLayout(text);
+            String layout = RentalText.layout(text);
             String photoUrl = extractMetaImage(doc);
 
             DetailFields fields = new DetailFields(priceCzk, locality, layout, photoUrl);
@@ -796,35 +794,6 @@ public class IdnesParser {
         }
 
         return cleaned;
-    }
-
-    private String extractLayout(String text) {
-        if (text == null || text.isBlank()) {
-            return null;
-        }
-
-        String lower = text.toLowerCase(Locale.ROOT);
-
-        if (lower.contains("spolubydlení")
-                || lower.contains("spolubydleni")
-                || lower.contains("samostatný pokoj")
-                || lower.contains("samostatny pokoj")
-                || lower.contains("pronájem pokoje")
-                || lower.contains("pronajem pokoje")
-                || lower.contains("pokoj k pronájmu")
-                || lower.contains("pokoj k pronajmu")
-                || lower.matches(".*\\bpokoj\\b.*")) {
-            return "ROOM";
-        }
-
-        if (lower.contains("garson")) return "1+kk";
-
-        Matcher m = LAYOUT_PATTERN.matcher(text);
-        if (!m.find()) {
-            return null;
-        }
-
-        return m.group(1).toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
     }
 
     private String extractPhoto(Element card) {

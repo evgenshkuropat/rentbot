@@ -11,8 +11,6 @@ import org.springframework.stereotype.Service;
 import java.nio.charset.StandardCharsets;
 import java.net.SocketTimeoutException;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.time.LocalDateTime;
@@ -26,12 +24,6 @@ public class BezrealitkyParser {
     private static final String BASE_URL = "https://www.bezrealitky.cz";
     private static final int TIMEOUT_MS = 15000;
     private static final int MAX_PAGES = 3;
-
-    private static final Pattern PRICE_PATTERN =
-            Pattern.compile("(\\d{1,3}(?:[\\s\\u00A0]\\d{3})+)\\s*Kč", Pattern.CASE_INSENSITIVE);
-
-    private static final Pattern LAYOUT_PATTERN =
-            Pattern.compile("\\b(\\d+\\+(?:kk|1))\\b", Pattern.CASE_INSENSITIVE);
 
     public List<ListingDto> fetchListings(Region region) {
         String regionSlug = mapRegionToSlug(region);
@@ -91,13 +83,14 @@ public class BezrealitkyParser {
         return result;
     }
 
-    private List<ListingDto> parsePage(Document doc, Set<String> seenLinks) {
+    List<ListingDto> parsePage(Document doc, Set<String> seenLinks) {
         List<ListingDto> result = new ArrayList<>();
 
         Elements articles = doc.select("article");
 
         for (Element article : articles) {
-            Element linkEl = article.selectFirst("a[href]");
+            Element linkEl = article.select("a[href]").stream()
+                    .filter(a -> isListingLink(a.attr("href"))).findFirst().orElse(null);
             if (linkEl == null) {
                 continue;
             }
@@ -114,8 +107,8 @@ public class BezrealitkyParser {
             String title = extractTitle(article);
             String fullText = normalizeWhitespace(article.text());
 
-            int price = extractPrice(fullText);
-            String layout = extractLayout(title + " " + fullText);
+            int price = RentalText.price(fullText);
+            String layout = RentalText.layout(title, fullText);
             String locality = extractLocality(title, fullText);
             String photo = extractPhoto(article);
 
@@ -182,50 +175,6 @@ public class BezrealitkyParser {
         }
 
         return "";
-    }
-
-    private int extractPrice(String text) {
-        if (text == null || text.isBlank()) {
-            return 0;
-        }
-
-        Matcher matcher = PRICE_PATTERN.matcher(text);
-        if (matcher.find()) {
-            String raw = matcher.group(1).replace("\u00A0", " ").replaceAll("\\s+", "");
-            try {
-                return Integer.parseInt(raw);
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
-        return 0;
-    }
-
-    private String extractLayout(String text) {
-        if (text == null || text.isBlank()) {
-            return null;
-        }
-
-        String lower = text.toLowerCase(Locale.ROOT);
-
-        if (lower.contains("spolubydlení")
-                || lower.contains("spolubydleni")
-                || lower.contains("samostatný pokoj")
-                || lower.contains("samostatny pokoj")
-                || lower.contains("pronájem pokoje")
-                || lower.contains("pronajem pokoje")
-                || lower.contains("pokoj k pronájmu")
-                || lower.contains("pokoj k pronajmu")
-                || lower.matches(".*\\bpokoj\\b.*")) {
-            return "ROOM";
-        }
-
-        Matcher matcher = LAYOUT_PATTERN.matcher(lower);
-        if (matcher.find()) {
-            return matcher.group(1).toLowerCase(Locale.ROOT);
-        }
-
-        return null;
     }
 
     private String extractLocality(String title, String fullText) {

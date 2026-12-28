@@ -32,10 +32,6 @@ public class RealFreeParser {
     private static final long COOLDOWN_MS = Duration.ofMinutes(15).toMillis();
     private static final Pattern PRICE = Pattern.compile(
             "^(\\d{1,3}(?:[ .]\\d{3})+|\\d+)\\s*(?:Kč|CZK)(?!\\p{L})", Pattern.CASE_INSENSITIVE);
-    private static final Pattern LAYOUT = Pattern.compile("\\b(\\d+)\\s*\\+\\s*(kk|\\d+)\\b");
-    private static final Pattern COMPACT_LAYOUT = Pattern.compile("\\b(\\d+)\\s*kk\\b");
-    private static final Pattern ROOM = Pattern.compile(
-            "\\b(spolubydleni|pronajem (?:samostatneho )?pokoje|samostatny pokoj|pokoj k pronajmu)\\b|^pokoj\\b");
     private final Map<String, CacheEntry> cache = new HashMap<>();
     private long blockedUntil;
     private final DetailCache<DetailEntry> detailCache = new DetailCache<>(this::isFresh);
@@ -260,13 +256,7 @@ public class RealFreeParser {
     }
 
     static String extractLayout(String value) {
-        String label = fold(value);
-        if (ROOM.matcher(label).find()) return "ROOM";
-        Matcher layout = LAYOUT.matcher(label);
-        if (layout.find()) return layout.group(1) + "+" + layout.group(2);
-        Matcher compact = COMPACT_LAYOUT.matcher(label);
-        if (compact.find()) return compact.group(1) + "+kk";
-        return label.contains("garson") ? "1+kk" : null;
+        return RentalText.layout(value);
     }
 
     private boolean isFresh(DetailEntry cached) {

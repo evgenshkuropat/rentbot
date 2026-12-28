@@ -22,7 +22,7 @@ public final class OwnerSignalDetector {
 
     private static final List<String> AGENCY_PHRASES = List.of(
             "realitni kancelar", "rk zprostredkuje", "zprostredkuje pronajem",
-            "nase spolecnost", "realitni makler", "makler nabizi", "provize rk"
+            "nase spolecnost", "realitni makler", "makler nabizi", "provize rk", "rk nabizi", "v zastoupeni majitele"
     );
 
     private OwnerSignalDetector() {
@@ -35,7 +35,8 @@ public final class OwnerSignalDetector {
         }
 
         boolean directOwnerPhrase = DIRECT_OWNER_PHRASES.stream().anyMatch(normalized::contains);
-        boolean agencyPhrase = AGENCY_PHRASES.stream().anyMatch(normalized::contains);
+        String agencyText = normalized.replace("bez realitni kancelare", " ");
+        boolean agencyPhrase = AGENCY_PHRASES.stream().anyMatch(agencyText::contains);
         return directOwnerPhrase && !agencyPhrase;
     }
 

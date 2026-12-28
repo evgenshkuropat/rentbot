@@ -392,6 +392,40 @@ class ParserServiceSourcesTest {
         return new ListingDto(title, 15000, "https://example.test/" + id, layout, address, "", "RealFree", null);
     }
 
+    @Test
+    void explicitDistrictWinsAndPriceLimitIncludesExactBudget() {
+        var parser = service(true, true);
+        var filter = filter("PRAHA", "Praha");
+        var group = new com.yourapp.rentbot.domain.RegionGroup();
+        group.setCode("PRAHA_7_10");
+        filter.setRegionGroup(group);
+        filter.setMaxPrice(15000);
+        filter.setLayout("2");
+        var right = row("A", "Praha10 - Vinohrady", 15000);
+        var all = List.of(right, row("B", "Praha 1", 15000), row("C", "Praha 10", 15001),
+                row("D", "Praha 10", 0), row("E", "Praha-východ", 12000));
+        assertThat(parser.filterForUser(all, filter)).containsExactly(right);
+        assertThat(parser.filterForScheduler(all, filter, java.util.Set.of()).listings()).containsExactly(right);
+    }
+
+    @Test
+    void brnoDistrictsDoNotOverlapOnPartialName() {
+        var parser = service(true, true);
+        var filter = filter("BRNO", "Brno");
+        var group = new com.yourapp.rentbot.domain.RegionGroup();
+        filter.setRegionGroup(group);
+        var east = row("A", "Brno - Brněnské Ivanovice", 15000);
+        var west = row("B", "Brno-Ivanovice", 15000);
+        var center = row("C", "Brno-střed", 15000);
+        var rows = List.of(east, west, center);
+        group.setCode("BRNO_WEST");
+        assertThat(parser.filterForUser(rows, filter)).containsExactly(west);
+        group.setCode("BRNO_EAST");
+        assertThat(parser.filterForUser(rows, filter)).containsExactly(east);
+        group.setCode("BRNO_CENTER");
+        assertThat(parser.filterForUser(rows, filter)).containsExactly(center);
+    }
+
     private ParserService service(boolean idnesEnabled, boolean realfreeEnabled) {
         return new ParserService(sreality, idnes, realfree, bezrealitky, bazos, digi, owners,
                 users, premium, idnesEnabled, true, realfreeEnabled);

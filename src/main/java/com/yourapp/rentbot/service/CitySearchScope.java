@@ -21,6 +21,10 @@ final class CitySearchScope {
         // Address fields may put the street before the city, separated by a comma.
         for (String part : place.split(",")) {
             String value = part.trim().replaceFirst("^\\d{3}\\s*\\d{2}\\s+", "");
+            if ("praha".equals(expected) && value.matches("praha(?:\\s*-\\s*|\\s*)\\d.*")) {
+                if (value.matches("praha(?:\\s*-\\s*|\\s*)(?:[1-9]|1\\d|2[0-2])\\b.*")) return true;
+                continue;
+            }
             if (value.equals(expected) || value.startsWith(expected + " -")
                     || value.startsWith(expected + "-")
                     || value.matches(Pattern.quote(expected) + "\\s+\\d+\\b.*")) return true;

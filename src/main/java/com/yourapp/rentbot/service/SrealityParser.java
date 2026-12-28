@@ -33,11 +33,6 @@ public class SrealityParser {
 
     private static final Logger log = LoggerFactory.getLogger(SrealityParser.class);
 
-    private static final Pattern LAYOUT_PATTERN =
-            Pattern.compile("(\\d+\\s*\\+\\s*(kk|\\d+))", Pattern.CASE_INSENSITIVE);
-    private static final Pattern PRICE_FROM_TEXT_PATTERN =
-            Pattern.compile("(\\d[\\d\\s.]{2,})\\s*K\\s*\\p{L}*", Pattern.CASE_INSENSITIVE);
-
     private static final int MAX_PAGES = 30;
     private static final int HTML_FALLBACK_MAX_PAGES = 3;
     private static final int PER_PAGE = 20;
@@ -171,7 +166,7 @@ public class SrealityParser {
                     String title = estate.path("name").asText("");
                     int priceCzk = extractPrice(estate);
                     String link = buildLink(estate);
-                    String layout = extractLayout(title);
+                    String layout = RentalText.layout(title);
                     String photoUrl = extractPhotoUrl(estate);
                     String locality = estate.path("locality").asText("");
 
@@ -300,7 +295,7 @@ public class SrealityParser {
         return baseUrl + "?strana=" + page;
     }
 
-    private List<ListingDto> parseHtmlListings(Document doc) {
+    List<ListingDto> parseHtmlListings(Document doc) {
         Map<String, ListingDto> listings = new LinkedHashMap<>();
         Elements links = doc.select("a[href*=/detail/pronajem/byt/]");
 
@@ -312,8 +307,8 @@ public class SrealityParser {
 
             String cardText = extractCardText(linkElement);
             String title = extractHtmlTitle(cardText, link);
-            int price = extractHtmlPrice(cardText);
-            String layout = extractLayout(title + " " + cardText);
+            int price = RentalText.price(cardText);
+            String layout = RentalText.layout(title, cardText);
             String locality = extractHtmlLocality(cardText, title, link);
             String photoUrl = extractHtmlPhotoUrl(linkElement);
 
@@ -357,24 +352,28 @@ public class SrealityParser {
         return link;
     }
 
-    private String extractCardText(Element linkElement) {
-        Element current = linkElement;
-        while (current != null) {
-            String text = current.text();
-            int detailLinks = current.select("a[href*=/detail/pronajem/byt/]").size();
-            if (text != null && text.length() >= 25 && detailLinks <= 3) {
-                return text;
-            }
-            current = current.parent();
-        }
+    private boolean crossesListingBoundary(Element container, String link) {
+        return container.tagName().equals("body")
+                || container.select("a[href*=/detail/pronajem/byt/]").stream()
+                .anyMatch(a -> !link.equals(normalizeDetailLink(a.attr("href"))));
+    }
 
-        return linkElement.text();
+    private String extractCardText(Element linkElement) {
+        String fallback = linkElement.text();
+        String link = normalizeDetailLink(linkElement.attr("href"));
+        for (Element current = linkElement; current != null; current = current.parent()) {
+            if (crossesListingBoundary(current, link)) break;
+            String text = current.text();
+            if (RentalText.PRICE.matcher(text).find()) return text;
+            if (fallback.length() < 25) fallback = text;
+        }
+        return fallback;
     }
 
     private String extractHtmlTitle(String cardText, String link) {
         if (cardText != null && !cardText.isBlank()) {
             String normalized = cardText.replaceAll("\\s+", " ").trim();
-            Matcher priceMatcher = PRICE_FROM_TEXT_PATTERN.matcher(normalized);
+            Matcher priceMatcher = RentalText.PRICE.matcher(normalized);
             if (priceMatcher.find()) {
                 normalized = normalized.substring(0, priceMatcher.start()).trim();
             }
@@ -383,34 +382,12 @@ public class SrealityParser {
             }
         }
 
-        String layout = extractLayout(link);
+        String layout = RentalText.layout(link);
         if (layout == null || layout.isBlank()) {
             return "Pronajem bytu";
         }
 
         return "Pronajem bytu " + layout;
-    }
-
-    private int extractHtmlPrice(String text) {
-        if (text == null || text.isBlank()) {
-            return 0;
-        }
-
-        Matcher matcher = PRICE_FROM_TEXT_PATTERN.matcher(text);
-        if (!matcher.find()) {
-            return 0;
-        }
-
-        String digits = matcher.group(1).replaceAll("\\D+", "");
-        if (digits.isBlank()) {
-            return 0;
-        }
-
-        try {
-            return Integer.parseInt(digits);
-        } catch (NumberFormatException e) {
-            return 0;
-        }
     }
 
     private String extractHtmlLocality(String cardText, String title, String link) {
@@ -421,9 +398,10 @@ public class SrealityParser {
             String withoutTitle = normalized.startsWith(title)
                     ? normalized.substring(title.length()).trim()
                     : normalized;
-            Matcher priceMatcher = PRICE_FROM_TEXT_PATTERN.matcher(withoutTitle);
+            Matcher priceMatcher = RentalText.PRICE.matcher(withoutTitle);
             if (priceMatcher.find()) {
-                withoutTitle = withoutTitle.substring(priceMatcher.end()).trim();
+                withoutTitle = withoutTitle.substring(priceMatcher.end()).trim()
+                        .replaceFirst("(?iu)^(?:/\\s*|za\\s+)?m[ěe]s[íi]c\\b\\s*,?\\s*", "");
             }
             if (isUsableLocality(withoutTitle)) {
                 return withoutTitle;
@@ -509,7 +487,8 @@ public class SrealityParser {
 
     private String extractHtmlPhotoUrl(Element linkElement) {
         Element current = linkElement;
-        while (current != null) {
+        String link = normalizeDetailLink(linkElement.attr("href"));
+        while (current != null && !crossesListingBoundary(current, link)) {
             Element img = current.selectFirst("img[src], img[data-src]");
             if (img != null) {
                 String src = img.hasAttr("src") ? img.absUrl("src") : img.absUrl("data-src");
@@ -580,33 +559,6 @@ public class SrealityParser {
         }
 
         return "https://www.sreality.cz/detail/pronajem/byt/" + hash;
-    }
-
-    private String extractLayout(String title) {
-        if (title == null || title.isBlank()) {
-            return null;
-        }
-
-        String lower = title.toLowerCase();
-
-        if (lower.contains("spolubydlení")
-                || lower.contains("spolubydleni")
-                || lower.contains("samostatný pokoj")
-                || lower.contains("samostatny pokoj")
-                || lower.contains("pronájem pokoje")
-                || lower.contains("pronajem pokoje")
-                || lower.contains("pokoj k pronájmu")
-                || lower.contains("pokoj k pronajmu")
-                || lower.matches(".*\\bpokoj\\b.*")) {
-            return "ROOM";
-        }
-
-        Matcher m = LAYOUT_PATTERN.matcher(title);
-        if (!m.find()) {
-            return null;
-        }
-
-        return m.group(1).toLowerCase().replaceAll("\\s+", "");
     }
 
     private String extractPhotoUrl(JsonNode estate) {

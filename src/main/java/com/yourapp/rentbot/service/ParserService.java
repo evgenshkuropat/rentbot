@@ -469,7 +469,7 @@ public class ParserService {
             return false;
         }
 
-        String normalized = normalizeLocality(locality);
+        String normalized = normalizeLocality(locality).replace('-', ' ').replaceAll(" +", " ");
         return switch (groupCode) {
             case "BRNO_ALL" -> true;
             case "BRNO_CENTER" -> containsAny(normalized,
@@ -480,7 +480,7 @@ public class ParserService {
                     "zidenice", "cernovice", "vinohrady", "lisen", "slatina", "turany", "brnenske ivanovice", "holasky", "dvorska");
             case "BRNO_SOUTH" -> containsAny(normalized,
                     "bohunice", "stary liskovec", "novy liskovec", "strellice", "chrlice", "prizrenice");
-            case "BRNO_WEST" -> containsAny(normalized,
+            case "BRNO_WEST" -> containsAny(normalized.replace("brnenske ivanovice", ""),
                     "bystrc", "komin", "jundrov", "kohoutovice", "bosonohy", "ivanovice", "jehnice");
             default -> false;
         };
@@ -554,19 +554,16 @@ public class ParserService {
                 || lower.contains("dablice");
     }
 
+    private static final java.util.regex.Pattern PRAHA_DISTRICT =
+            java.util.regex.Pattern.compile("\\bpraha\\s*-?\\s*([1-9]|1\\d|2[0-2])\\b");
+
     private int extractPrahaDistrict(String locality) {
         if (locality == null || locality.isBlank()) return -1;
 
         String lower = normalizeLocality(locality);
 
-        for (int i = 22; i >= 1; i--) {
-            if (lower.matches(".*\\bpraha\\s+" + i + "\\b.*")
-                    || lower.matches(".*\\bpraha-" + i + "\\b.*")
-                    || lower.endsWith("praha " + i)
-                    || lower.endsWith("praha-" + i)) {
-                return i;
-            }
-        }
+        var explicit = PRAHA_DISTRICT.matcher(lower);
+        if (explicit.find()) return Integer.parseInt(explicit.group(1));
 
         if (lower.contains("stare mesto")) return 1;
         if (lower.contains("nove mesto")) return 1;
@@ -658,7 +655,8 @@ public class ParserService {
                     || normalizedListing.startsWith("5+")
                     || normalizedListing.startsWith("6+")
                     || normalizedListing.startsWith("7+")
-                    || normalizedListing.startsWith("8+");
+                    || normalizedListing.startsWith("8+")
+                    || normalizedListing.startsWith("9+");
         }
 
         return false;
@@ -667,7 +665,8 @@ public class ParserService {
     private String normalizeLayout(String s) {
         if (s == null || s.isBlank()) return null;
 
-        String normalized = s.toLowerCase().replaceAll("\\s+", "");
+        String normalized = s.toLowerCase(java.util.Locale.ROOT).replaceAll("[\\p{Z}\\s]+", "");
+        if (normalized.matches("[1-9]kk")) return normalized.charAt(0) + "+kk";
 
         if ("ROOM".equalsIgnoreCase(s) || "pokoj".equals(normalized)) {
             return "room";

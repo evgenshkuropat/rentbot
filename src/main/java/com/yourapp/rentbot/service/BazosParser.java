@@ -42,8 +42,6 @@ public class BazosParser {
     @Value("${rentbot.bazos.request-delay-ms:500}")
     private long requestDelayMillis;
 
-    private static final Pattern LAYOUT_PATTERN =
-            Pattern.compile("(\\d+\\s*\\+\\s*(kk|\\d+))", Pattern.CASE_INSENSITIVE);
 
     private static final String[] KNOWN_PLACES = {
             "Praha", "Praha-východ", "Praha-západ", "Praha vychod", "Praha zapad",
@@ -165,8 +163,8 @@ public class BazosParser {
                     continue;
                 }
 
-                String layout = extractLayout(fullText);
-                int price = extractPrice(linkEl, container, fullText);
+                String layout = RentalText.layout(title, containerText);
+                int price = extractPrice(container);
 
                 String locality = normalizeDisplayLocality(extractLocality(fullText));
                 if (shouldUseRegionLocalityFallback(locality) && region != null && region.getTitle() != null) {
@@ -389,17 +387,15 @@ public class BazosParser {
         return 15;
     }
 
-    private Element findReasonableContainer(Element linkEl) {
-        Element current = linkEl;
-
-        for (int i = 0; i < 6 && current != null; i++) {
-            if (current.text() != null && current.text().length() > 60) {
-                return current;
-            }
-            current = current.parent();
+    Element findReasonableContainer(Element linkEl) {
+        String link = extractLink(linkEl);
+        Element fallback = linkEl;
+        for (Element current = linkEl; current != null && !current.tagName().equals("body"); current = current.parent()) {
+            if (current.select("a[href*='inzerat']").stream().anyMatch(a -> !link.equals(extractLink(a)))) break;
+            if (fallback.text().length() < 60 || RentalText.PRICE.matcher(current.text()).find()) fallback = current;
+            if (current.hasClass("inzeraty") || current.selectFirst(".inzeratycena") != null) return current;
         }
-
-        return linkEl.parent();
+        return fallback;
     }
 
     private String extractLink(Element linkEl) {
@@ -424,62 +420,9 @@ public class BazosParser {
         return BASE_URL + "/" + href;
     }
 
-    private int extractPrice(Element linkEl, Element container, String fullText) {
-        int priceFromDom = extractPriceFromDom(linkEl, container);
-        if (priceFromDom > 0) {
-            return priceFromDom;
-        }
-
-        return extractPriceFromText(fullText);
-    }
-
-    private int extractPriceFromDom(Element linkEl, Element container) {
-        if (linkEl == null) {
-            return 0;
-        }
-
-        Element current = linkEl;
-        for (int i = 0; i < 5 && current != null; i++) {
-            int price = extractPriceFromText(current.text());
-            if (price > 0) {
-                return price;
-            }
-            current = current.parent();
-        }
-
-        if (container != null) {
-            for (Element child : container.children()) {
-                int price = extractPriceFromText(child.text());
-                if (price > 0) {
-                    return price;
-                }
-            }
-
-            Element next = container.nextElementSibling();
-            if (next != null) {
-                int price = extractPriceFromText(next.text());
-                if (price > 0) {
-                    return price;
-                }
-            }
-
-            Element prev = container.previousElementSibling();
-            if (prev != null) {
-                int price = extractPriceFromText(prev.text());
-                if (price > 0) {
-                    return price;
-                }
-            }
-        }
-
-        return 0;
-    }
-
-    private int extractPriceFromText(String text) {
-        if (text == null || text.isBlank()) {
-            return 0;
-        }
-
+    int extractPrice(Element container) {
+        Element price = container.selectFirst(".inzeratycena");
+        String text = price == null ? container.text() : price.text();
         String normalized = text.replace('\u00A0', ' ')
                 .replace(",-", " Kč")
                 .replace("/měsíc", " Kč")
@@ -489,26 +432,8 @@ public class BazosParser {
                 .replace("mesicne", " Kč")
                 .replace("měsíčně", " Kč");
 
-        Pattern strict = Pattern.compile(
-                "(\\d{1,3}(?:\\s\\d{3})+|\\d{4,5})\\s*(?:Kč|kc)",
-                Pattern.CASE_INSENSITIVE
-        );
-
-        Matcher m = strict.matcher(normalized);
-        while (m.find()) {
-            String raw = m.group(1).replaceAll("\\s+", "");
-            try {
-                int value = Integer.parseInt(raw);
-
-                // аренда комнаты/квартиры, а не залог/продажа/телефон
-                if (value >= 3000 && value <= 60000) {
-                    return value;
-                }
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
-        return 0;
+        int value = RentalText.price(normalized);
+        return value >= 3000 && value <= 60000 ? value : 0;
     }
 
     private String extractLocality(String text) {
@@ -588,33 +513,6 @@ public class BazosParser {
 
         String[] words = candidate.trim().split("\\s+");
         return words.length >= 2 && words.length <= 5;
-    }
-
-    private String extractLayout(String text) {
-        if (text == null || text.isBlank()) {
-            return null;
-        }
-
-        String lower = text.toLowerCase();
-
-        if (lower.contains("spolubydlení")
-                || lower.contains("spolubydleni")
-                || lower.contains("samostatný pokoj")
-                || lower.contains("samostatny pokoj")
-                || lower.contains("pronájem pokoje")
-                || lower.contains("pronajem pokoje")
-                || lower.contains("pokoj k pronájmu")
-                || lower.contains("pokoj k pronajmu")
-                || lower.matches(".*\\bpokoj\\b.*")) {
-            return "ROOM";
-        }
-
-        Matcher m = LAYOUT_PATTERN.matcher(text);
-        if (!m.find()) {
-            return null;
-        }
-
-        return m.group(1).toLowerCase().replaceAll("\\s+", "");
     }
 
     private String extractPhoto(Element container) {
