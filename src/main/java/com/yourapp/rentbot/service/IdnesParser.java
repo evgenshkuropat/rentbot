@@ -42,7 +42,6 @@ public class IdnesParser {
     private static final int MAX_DETAIL_REQUESTS_PER_SEARCH = 8;
     private static final long STALE_CACHE_TTL_MS = Duration.ofHours(1).toMillis();
     private static final long MIN_REQUEST_INTERVAL_MS = 750;
-    private static final long SEARCH_CACHE_TTL_MS = Duration.ofMinutes(10).toMillis();
     private static final long DETAIL_CACHE_TTL_MS = Duration.ofHours(1).toMillis();
     private static final long[] RATE_LIMIT_COOLDOWNS_MS = {
             Duration.ofHours(1).toMillis(),
@@ -56,9 +55,16 @@ public class IdnesParser {
     private volatile String cooldownCause = "rate_limited";
     private final AtomicInteger consecutiveAccessDenials = new AtomicInteger(0);
     private final AtomicInteger consecutiveRateLimits = new AtomicInteger(0);
-    private final Map<String, CachedListings> searchCache = new ConcurrentHashMap<>();
+    private final SourceListingCache searchCache;
+    private final java.util.function.LongSupplier clock;
     private final Map<String, CachedDetail> detailCache = new ConcurrentHashMap<>();
-    private final Map<String, Object> searchLocks = new ConcurrentHashMap<>();
+
+    public IdnesParser() { this(System::currentTimeMillis); }
+
+    IdnesParser(java.util.function.LongSupplier clock) {
+        this.clock = clock;
+        searchCache = new SourceListingCache(clock, STALE_CACHE_TTL_MS);
+    }
 
     private static final Pattern RENTAL_DETAIL_PATH = Pattern.compile(
             "^/(?:s/)?detail/pronajem/(?:byt|pokoj)/[^/]+/[^/]+/?$");
@@ -92,43 +98,7 @@ public class IdnesParser {
     public List<ListingDto> fetchListings(Region region, RegionGroup regionGroup) throws IOException {
         String url = buildSearchUrl(region, regionGroup);
 
-        CachedListings cached = searchCache.get(url);
-        if (isFresh(cached)) {
-            log.info("iDNES cache url={} mode=fresh ageSeconds={} count={}", ParserDiagnostics.url(url),
-                    (System.currentTimeMillis() - cached.cachedAt()) / 1000, cached.listings().size());
-            return cached.listings();
-        }
-
-        Object searchLock = searchLocks.computeIfAbsent(url, ignored -> new Object());
-        synchronized (searchLock) {
-            cached = searchCache.get(url);
-            if (isFresh(cached)) {
-                log.info("iDNES cache url={} mode=fresh_after_wait count={}", ParserDiagnostics.url(url), cached.listings().size());
-                return cached.listings();
-            }
-
-            List<ListingDto> listings;
-            try {
-                listings = fetchListingsUncached(region, url);
-            } catch (IOException e) {
-                if (cached != null && System.currentTimeMillis() - cached.cachedAt() < STALE_CACHE_TTL_MS) {
-                    log.warn("iDNES fallback url={} mode=stale ageSeconds={} count={} errorType={}", ParserDiagnostics.url(url),
-                            (System.currentTimeMillis() - cached.cachedAt()) / 1000, cached.listings().size(), e.getClass().getSimpleName());
-                    return cached.listings();
-                }
-                log.warn("iDNES search failed region={} url={} errorType={} cachedCount=0",
-                        region == null ? "default" : ParserDiagnostics.text(region.getCode()),
-                        ParserDiagnostics.url(url), e.getClass().getSimpleName());
-                throw e;
-            }
-            List<ListingDto> snapshot = List.copyOf(listings);
-            searchCache.put(url, new CachedListings(snapshot, System.currentTimeMillis()));
-            return snapshot;
-        }
-    }
-
-    private List<ListingDto> fetchListingsUncached(Region region, String url) throws IOException {
-        return parsePage(loadDocument(url, SEARCH_TIMEOUT_MS), region);
+        return searchCache.get("idnes:" + url, () -> parsePage(loadDocument(url, SEARCH_TIMEOUT_MS), region));
     }
 
     Document loadDocument(String url, int timeoutMs) throws IOException {
@@ -488,7 +458,7 @@ public class IdnesParser {
             String photoUrl = extractMetaImage(doc);
 
             DetailFields fields = new DetailFields(priceCzk, locality, layout, photoUrl);
-            detailCache.put(url, new CachedDetail(fields, System.currentTimeMillis()));
+            detailCache.put(url, new CachedDetail(fields, clock.getAsLong()));
             return fields;
         } catch (RateLimitedException e) {
             throw e;
@@ -531,7 +501,7 @@ public class IdnesParser {
             acquired = true;
             ensureNotRateLimited();
 
-            long waitMs = MIN_REQUEST_INTERVAL_MS - (System.currentTimeMillis() - lastRequestAt.get());
+            long waitMs = MIN_REQUEST_INTERVAL_MS - (clock.getAsLong() - lastRequestAt.get());
             if (waitMs > 0) {
                 sleep(waitMs);
             }
@@ -549,8 +519,8 @@ public class IdnesParser {
                 cooldownCause = "access_denied";
                 int denialCount = consecutiveAccessDenials.incrementAndGet();
                 long cooldownMs = Math.max(RATE_LIMIT_COOLDOWNS_MS[Math.min(denialCount - 1, RATE_LIMIT_COOLDOWNS_MS.length - 1)],
-                        SourceRequestGate.retryAfterMillis(response.header("Retry-After"), System.currentTimeMillis()));
-                rateLimitedUntil.set(System.currentTimeMillis() + cooldownMs);
+                        SourceRequestGate.retryAfterMillis(response.header("Retry-After"), clock.getAsLong()));
+                rateLimitedUntil.set(clock.getAsLong() + cooldownMs);
                 log.warn("iDNES cooldown activated reason=access_denied status=403 durationSeconds={} consecutiveDenials={}",
                         cooldownMs / 1000, denialCount);
                 logAccessDeniedResponse(response);
@@ -561,8 +531,8 @@ public class IdnesParser {
                 int rateLimitCount = consecutiveRateLimits.incrementAndGet();
                 int cooldownIndex = Math.min(rateLimitCount - 1, RATE_LIMIT_COOLDOWNS_MS.length - 1);
                 long cooldownMs = Math.max(RATE_LIMIT_COOLDOWNS_MS[cooldownIndex],
-                        SourceRequestGate.retryAfterMillis(response.header("Retry-After"), System.currentTimeMillis()));
-                long blockedUntil = System.currentTimeMillis() + cooldownMs;
+                        SourceRequestGate.retryAfterMillis(response.header("Retry-After"), clock.getAsLong()));
+                long blockedUntil = clock.getAsLong() + cooldownMs;
                 rateLimitedUntil.set(blockedUntil);
                 log.warn("iDNES cooldown activated reason=rate_limited status=429 durationSeconds={}", cooldownMs / 1000);
                 throw new RateLimitedException(
@@ -588,7 +558,7 @@ public class IdnesParser {
             throw e;
         } finally {
             if (acquired) {
-                lastRequestAt.set(System.currentTimeMillis());
+                lastRequestAt.set(clock.getAsLong());
                 requestPermit.release();
             }
         }
@@ -626,7 +596,7 @@ public class IdnesParser {
     }
 
     private void ensureNotRateLimited() throws RateLimitedException {
-        long remainingMs = rateLimitedUntil.get() - System.currentTimeMillis();
+        long remainingMs = rateLimitedUntil.get() - clock.getAsLong();
         if (remainingMs > 0) {
             long remainingSeconds = Math.max(1, (remainingMs + 999) / 1_000);
             log.info("iDNES skipped reason=cooldown remainingSeconds={} cause={}", remainingSeconds, cooldownCause);
@@ -667,12 +637,8 @@ public class IdnesParser {
         }
     }
 
-    private boolean isFresh(CachedListings cached) {
-        return cached != null && System.currentTimeMillis() - cached.cachedAt() < SEARCH_CACHE_TTL_MS;
-    }
-
     private boolean isFresh(CachedDetail cached) {
-        return cached != null && System.currentTimeMillis() - cached.cachedAt() < DETAIL_CACHE_TTL_MS;
+        return cached != null && clock.getAsLong() - cached.cachedAt() < DETAIL_CACHE_TTL_MS;
     }
 
     private String extractMetaImage(Document doc) {
@@ -913,9 +879,6 @@ public class IdnesParser {
         private static final DetailFields EMPTY = new DetailFields(0, "", null, "");
     }
 
-    private record CachedListings(List<ListingDto> listings, long cachedAt) {
-    }
-
     private record CachedDetail(DetailFields fields, long cachedAt) {
     }
 
@@ -925,7 +888,7 @@ public class IdnesParser {
         }
     }
 
-    public static final class RateLimitedException extends IOException {
+    public static final class RateLimitedException extends SourceListingCache.Deferred {
         private final boolean newCooldown;
 
         RateLimitedException(String message, boolean newCooldown) {

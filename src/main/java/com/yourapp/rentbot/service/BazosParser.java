@@ -68,6 +68,16 @@ public class BazosParser {
     };
 
     public List<ListingDto> fetchListings(Region region) throws IOException {
+        try {
+            return fetchForCache(region);
+        } catch (SourceListingCache.Deferred paused) {
+            return List.of();
+        } catch (SourceListingCache.Partial partial) {
+            return partial.rows;
+        }
+    }
+
+    List<ListingDto> fetchForCache(Region region) throws IOException {
         if (isRateLimitedForCurrentCycle()) {
             log.debug(
                     "Bazos skipped region={} reason={} cooldownRemainingSeconds={}",
@@ -75,7 +85,7 @@ public class BazosParser {
                     currentSkipReason(),
                     currentSkipRemainingSeconds()
             );
-            return List.of();
+            throw new SourceListingCache.Deferred(currentSkipReason());
         }
 
         List<String> urls = buildUrls(region);
@@ -99,17 +109,16 @@ public class BazosParser {
         int diagnosticSamples = 0;
 
         for (String url : urls) {
-            if (!reserveRequestSlot(region, url)) {
-                break;
+            org.jsoup.Connection.Response response;
+            try {
+                if (!reserveRequestSlot(region, url)) {
+                    throw new SourceListingCache.Deferred(currentSkipReason());
+                }
+                response = executeRequest(url);
+            } catch (IOException failure) {
+                if (result.isEmpty()) throw failure;
+                throw new SourceListingCache.Partial(dedupeByLink(result), failure);
             }
-
-            log.debug("Bazos URL = {}", url);
-
-            var response = requestGate.execute(Jsoup.connect(url)
-                    .userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36")
-                    .referrer("https://www.google.com/")
-                    .timeout(15000)
-                    .ignoreHttpErrors(true), rateLimitCooldownMillis);
 
             byte[] bytes = response.bodyAsBytes();
 
@@ -206,6 +215,15 @@ public class BazosParser {
         );
 
         return dedupeByLink(result);
+    }
+
+    org.jsoup.Connection.Response executeRequest(String url) throws IOException {
+        log.debug("Bazos URL = {}", url);
+        return requestGate.execute(Jsoup.connect(url)
+                    .userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36")
+                    .referrer("https://www.google.com/")
+                    .timeout(15000)
+                    .ignoreHttpErrors(true), rateLimitCooldownMillis);
     }
 
     public void resetRateLimitCycle() {

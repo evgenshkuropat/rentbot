@@ -161,7 +161,7 @@ public class ParserService {
 
         if (idnesEnabled) {
             try {
-                List<ListingDto> idnes = sourceCache.get("idnes:" + regionKey, () -> idnesParser.fetchListings(region, null));
+                List<ListingDto> idnes = idnesParser.fetchListings(region, null);
                 idnesRaw = idnes.size();
 
                 log.info("iDNES listings region={} count={}", regionTitle(region), idnes.size());
@@ -216,10 +216,10 @@ public class ParserService {
                     String reason = bazosParser.currentSkipReason();
                     long remaining = bazosParser.currentSkipRemainingSeconds();
                     log.info("Bazos skipped region={} reason={} cooldownRemainingSeconds={}", regionTitle(region), reason, remaining);
-                    throw new IOException("Bazos requests paused reason=" + reason + " cooldownRemainingSeconds=" + remaining);
+                    throw new SourceListingCache.Deferred("Bazos requests paused reason=" + reason + " cooldownRemainingSeconds=" + remaining);
                 }
                 bazosLastAttempt.put(regionKey, bazosAttemptSequence.incrementAndGet());
-                return bazosParser.fetchListings(region);
+                return bazosParser.fetchForCache(region);
             });
             bazosRaw = bazos.size();
             all.addAll(bazos);
@@ -231,7 +231,7 @@ public class ParserService {
 
         if (realFreeEnabled) {
             try {
-                List<ListingDto> realfree = sourceCache.get("realfree:" + regionKey, () -> realFreeParser.fetchListings(region));
+                List<ListingDto> realfree = realFreeParser.fetchListings(region);
                 realfreeRaw = realfree.size();
                 all.addAll(realfree);
             } catch (Exception e) {
@@ -443,10 +443,10 @@ public class ParserService {
             if (bazosParser.isRateLimitedForCurrentCycle()) break;
             try {
                 sourceCache.get("bazos:" + region.getCode(), () -> {
-                    if (bazosParser.isRateLimitedForCurrentCycle()) throw new IOException("Bazos requests paused");
+                    if (bazosParser.isRateLimitedForCurrentCycle()) throw new SourceListingCache.Deferred("Bazos requests paused");
                     bazosLastAttempt.put(region.getCode(), bazosAttemptSequence.incrementAndGet());
                     log.info("Bazos queued refresh region={}", regionTitle(region));
-                    return bazosParser.fetchListings(region);
+                    return bazosParser.fetchForCache(region);
                 });
             } catch (IOException | RuntimeException e) {
                 log.debug("Bazos queued refresh deferred region={} error={}", regionTitle(region), e.getMessage());

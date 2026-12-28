@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 
 @Service
 public class RealFreeParser {
-    private final SourceRequestGate requestGate = new SourceRequestGate("RealFreeParser");
+    private final SourceRequestGate requestGate;
     private static final Logger log = LoggerFactory.getLogger(RealFreeParser.class);
     private static final String BASE = "https://realfree.cz";
     private static final int MAX_PAGES = 3;
@@ -42,7 +42,10 @@ public class RealFreeParser {
 
     public RealFreeParser() { this(System::currentTimeMillis); }
 
-    RealFreeParser(LongSupplier clock) { this.clock = clock; }
+    RealFreeParser(LongSupplier clock) {
+        this.clock = clock;
+        this.requestGate = new SourceRequestGate("RealFreeParser", clock);
+    }
 
     public enum Availability { ACTIVE, INACTIVE, UNKNOWN }
 
@@ -129,14 +132,14 @@ public class RealFreeParser {
             }
         }
         if (failed) {
-            blockedUntil = clock.getAsLong() + COOLDOWN_MS;
+            blockedUntil = clock.getAsLong() + Math.max(COOLDOWN_MS, requestGate.remainingMillis());
             if (result.isEmpty()) {
                 var fallback = recentCache(previous, now);
                 log.warn("RealFree fallback region={} reason=request_failed cooldownSeconds={} cachedCount={}",
-                        city, COOLDOWN_MS / 1000, fallback.size());
+                        city, (blockedUntil - clock.getAsLong()) / 1000, fallback.size());
                 return fallback;
             }
-            log.warn("RealFree partial region={} count={} cooldownSeconds={}", city, result.size(), COOLDOWN_MS / 1000);
+            log.warn("RealFree partial region={} count={} cooldownSeconds={}", city, result.size(), (blockedUntil - clock.getAsLong()) / 1000);
             List<ListingDto> partial = List.copyOf(result);
             cache.put(city, new CacheEntry(partial, now - CACHE_TTL_MS));
             return partial;
@@ -302,7 +305,7 @@ public class RealFreeParser {
         } catch (IOException e) {
             if (e instanceof org.jsoup.HttpStatusException status && (status.getStatusCode() == 403 || status.getStatusCode() == 429)) {
                 budget.remaining = 0;
-                blockedUntil = clock.getAsLong() + COOLDOWN_MS;
+                blockedUntil = clock.getAsLong() + Math.max(COOLDOWN_MS, requestGate.remainingMillis());
             }
             log.warn("RealFree detail failed url={} errorType={}", link, e.getClass().getSimpleName());
             Availability status = e instanceof org.jsoup.HttpStatusException http

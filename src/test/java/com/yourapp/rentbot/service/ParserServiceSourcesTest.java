@@ -149,16 +149,80 @@ class ParserServiceSourcesTest {
     }
 
     @Test
+    void realFreeEmptyFallbackDoesNotDelayRecoveryInAnotherCity() throws Exception {
+        var now = new java.util.concurrent.atomic.AtomicLong(1);
+        realfree = spy(new RealFreeParser(now::get));
+        doThrow(new IOException("timeout")).doAnswer(call -> org.jsoup.Jsoup.parse(
+                "<a class='rf-card' href='/inzerat/1'><h2>Byt 2+kk</h2>"
+                        + "<p><i class='fa-map-marker-alt'></i>Praha</p><div class='font-bold'>15000 Kč</div></a>",
+                (String) call.getArgument(0))).when(realfree).loadDocument(anyString());
+        var parser = service(false, true);
+        var praha = filter("PRAHA", "Praha");
+        parser.fetchListingsForFilter(filter("BRNO", "Brno"));
+        now.addAndGet(899_999);
+        assertThat(parser.fetchListingsForFilter(praha)).isEmpty();
+        verify(realfree, times(1)).loadDocument(anyString());
+        now.incrementAndGet();
+        assertThat(parser.fetchListingsForFilter(praha)).hasSize(1);
+        verify(realfree, times(2)).loadDocument(anyString());
+    }
+
+    @Test
+    void idnesFailureDoesNotRenewTheTenMinuteCache() throws Exception {
+        var now = new java.util.concurrent.atomic.AtomicLong(1);
+        idnes = spy(new IdnesParser(now::get));
+        String url = "https://reality.idnes.cz/s/pronajem/byty/praha/";
+        var page = org.jsoup.Jsoup.parse("<article><a href='/detail/pronajem/byt/praha/1'>"
+                + "<h2>Pronájem bytu 2+kk</h2></a><p>Praha 5</p><div>15000 Kč</div></article>", url);
+        doReturn(page).doThrow(new IOException("timeout")).doReturn(org.jsoup.Jsoup.parse("", url))
+                .when(idnes).loadDocument(anyString(), anyInt());
+        var parser = service(true, false);
+        var praha = filter("PRAHA", "Praha");
+        assertThat(parser.fetchListingsForFilter(praha)).hasSize(1);
+        now.addAndGet(600_000);
+        assertThat(parser.fetchListingsForFilter(praha)).hasSize(1);
+        now.addAndGet(119_999);
+        assertThat(parser.fetchListingsForFilter(praha)).hasSize(1);
+        verify(idnes, times(2)).loadDocument(anyString(), anyInt());
+        now.incrementAndGet();
+        assertThat(parser.fetchListingsForFilter(praha)).isEmpty();
+        verify(idnes, times(3)).loadDocument(anyString(), anyInt());
+    }
+
+    @Test
+    void bazosRetriesPartialRegionWhenNextCycleRestoresBudget() throws Exception {
+        bazos = spy(new BazosParser());
+        var response = mock(org.jsoup.Connection.Response.class);
+        when(response.bodyAsBytes()).thenReturn(
+                "<a href='/inzerat/1'>Byt 2+kk Praha 15000 Kč</a>".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        doReturn(response).when(bazos).executeRequest(anyString());
+        var parser = service(false, false);
+        var praha = filter("PRAHA", "Praha");
+        assertThat(parser.fetchListingsForFilter(praha)).hasSize(1);
+        assertThat(parser.fetchListingsForFilter(praha)).hasSize(1);
+        verify(bazos, times(1)).executeRequest(anyString());
+        parser.resetBazosRateLimitCycle();
+        assertThat(parser.fetchListingsForFilter(praha)).hasSize(1);
+        verify(bazos, times(2)).executeRequest(anyString());
+    }
+
+    @Test
     void repeatedRegionalCollectionsShareExternalResultsButRefreshOwnerListings() throws Exception {
         UserFilter filter = filter("PRAHA", "Praha");
+        idnes = spy(new IdnesParser());
+        realfree = spy(new RealFreeParser());
+        doAnswer(call -> org.jsoup.Jsoup.parse("", (String) call.getArgument(0)))
+                .when(idnes).loadDocument(anyString(), anyInt());
+        doAnswer(call -> org.jsoup.Jsoup.parse("", (String) call.getArgument(0)))
+                .when(realfree).loadDocument(anyString());
         ParserService parser = service(true, true);
         parser.fetchListingsForFilter(filter);
         parser.fetchListingsForFilter(filter);
         verify(sreality, times(1)).fetchListings(eq("PRAHA"), any());
-        verify(idnes, times(1)).fetchListings(filter.getRegion(), null);
+        verify(idnes, times(1)).loadDocument(anyString(), anyInt());
         verify(bezrealitky, times(1)).fetchListings(filter.getRegion());
-        verify(realfree, times(1)).fetchListings(filter.getRegion());
-        verify(bazos, times(1)).fetchListings(filter.getRegion());
+        verify(realfree, times(1)).loadDocument(anyString());
+        verify(bazos, times(1)).fetchForCache(filter.getRegion());
         verify(owners, times(2)).fetchApprovedListings(filter.getRegion());
     }
 
@@ -174,7 +238,7 @@ class ParserServiceSourcesTest {
             assertThat(appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage))
                     .anyMatch(message -> message.contains("reason=request_budget_exhausted_current_cycle")
                             && message.contains("cooldownRemainingSeconds=0"));
-            verify(bazos, never()).fetchListings(any());
+            verify(bazos, never()).fetchForCache(any());
         } finally { logger.detachAppender(appender); appender.stop(); }
     }
 
@@ -212,21 +276,21 @@ class ParserServiceSourcesTest {
         var third = filter("NOVY_JICIN", "Novy Jicin");
         var used = new java.util.concurrent.atomic.AtomicInteger();
         when(bazos.isRateLimitedForCurrentCycle()).thenAnswer(call -> used.get() >= 1);
-        when(bazos.fetchListings(any())).thenAnswer(call -> { used.incrementAndGet(); return List.of(); });
+        when(bazos.fetchForCache(any())).thenAnswer(call -> { used.incrementAndGet(); return List.of(); });
         ParserService parser = service(false, false);
         var regions = List.of(first.getRegion(), second.getRegion(), third.getRegion(), first.getRegion());
         parser.refreshBazosForRegions(regions);
-        verify(bazos).fetchListings(first.getRegion());
-        verify(bazos, never()).fetchListings(second.getRegion());
+        verify(bazos).fetchForCache(first.getRegion());
+        verify(bazos, never()).fetchForCache(second.getRegion());
         used.set(0);
         parser.refreshBazosForRegions(regions);
-        verify(bazos).fetchListings(second.getRegion());
+        verify(bazos).fetchForCache(second.getRegion());
         used.set(0);
         parser.refreshBazosForRegions(regions);
-        verify(bazos).fetchListings(third.getRegion());
+        verify(bazos).fetchForCache(third.getRegion());
         used.set(0);
         parser.refreshBazosForRegions(regions);
-        verify(bazos, times(3)).fetchListings(any());
+        verify(bazos, times(3)).fetchForCache(any());
     }
 
     private static ListingDto identityRow(String id, String address, String layout, String title) {

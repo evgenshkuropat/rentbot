@@ -12,9 +12,27 @@ final class SourceListingCache {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SourceListingCache.class);
     private static final long TTL = 600_000, FAILURE_TTL = 120_000, MAX_STALE = 1_800_000;
     private final ConcurrentHashMap<String, Slot> slots = new ConcurrentHashMap<>();
+    // A source-level pause or exhausted cycle budget already controls the next attempt.
+    static class Deferred extends IOException {
+        Deferred(String message) { super(message); }
+    }
+
+    static final class Partial extends IOException {
+        final List<ListingDto> rows;
+        Partial(List<ListingDto> rows, IOException cause) {
+            super(cause);
+            this.rows = List.copyOf(rows);
+        }
+    }
+
+    private final long maxStale;
     private final LongSupplier clock;
     SourceListingCache() { this(System::currentTimeMillis); }
-    SourceListingCache(LongSupplier clock) { this.clock = clock; }
+    SourceListingCache(LongSupplier clock) { this(clock, MAX_STALE); }
+    SourceListingCache(LongSupplier clock, long maxStale) {
+        this.clock = clock;
+        this.maxStale = maxStale;
+    }
 
     List<ListingDto> get(String key, Loader loader) throws IOException {
         Slot slot = slots.computeIfAbsent(key, ignored -> new Slot());
@@ -22,7 +40,7 @@ final class SourceListingCache {
             long now = clock.getAsLong();
             if (now < slot.refreshAt) {
                 log.debug("Source cache hit key={} count={}", key, slot.rows.size());
-                return now - slot.loadedAt < MAX_STALE ? slot.rows : List.of();
+                return now - slot.loadedAt < maxStale ? slot.rows : List.of();
             }
             try {
                 List<ListingDto> rows = List.copyOf(loader.load());
@@ -32,9 +50,17 @@ final class SourceListingCache {
                 log.info("Source cache refreshed key={} count={} ttlSeconds={}", key, rows.size(), TTL / 1000);
                 return rows;
             } catch (IOException | RuntimeException e) {
-                slot.refreshAt = clock.getAsLong() + FAILURE_TTL;
-                log.warn("Source cache refresh failed key={} errorType={} retrySeconds={}", key, e.getClass().getSimpleName(), FAILURE_TTL / 1000);
-                if (clock.getAsLong() - slot.loadedAt < MAX_STALE && slot.loadedAt >= 0) return slot.rows;
+                long failedAt = clock.getAsLong();
+                boolean deferred = e instanceof Deferred || (e instanceof Partial && e.getCause() instanceof Deferred);
+                slot.refreshAt = failedAt + (deferred ? 0 : FAILURE_TTL);
+                if (e instanceof Partial partial && !partial.rows.isEmpty()) {
+                    slot.rows = partial.rows;
+                    slot.loadedAt = failedAt;
+                    log.warn("Source cache partial key={} count={} reason={}", key, slot.rows.size(), partial.getCause().getMessage());
+                } else if (!deferred) {
+                    log.warn("Source cache refresh failed key={} errorType={} retrySeconds={}", key, e.getClass().getSimpleName(), FAILURE_TTL / 1000);
+                }
+                if (slot.loadedAt >= 0 && failedAt - slot.loadedAt < maxStale) return slot.rows;
                 throw e;
             }
         }

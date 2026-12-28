@@ -63,4 +63,28 @@ class SourceListingCacheTest {
         assertThatThrownBy(() -> cache.get("key", failure)).isInstanceOf(IOException.class);
         assertThat(cache.get("key", failure)).isEmpty();
     }
+
+    @Test void sourcePauseCannotExtendStaleLifetimeOrDelayRecovery() throws Exception {
+        AtomicLong now = new AtomicLong(1);
+        SourceListingCache cache = new SourceListingCache(now::get, 3_600_000);
+        cache.get("idnes", () -> List.of(row));
+        SourceListingCache.Loader paused = () -> { throw new IdnesParser.RateLimitedException("paused", false); };
+        now.addAndGet(3_599_999);
+        assertThat(cache.get("idnes", paused)).containsExactly(row);
+        now.incrementAndGet();
+        assertThatThrownBy(() -> cache.get("idnes", paused)).isInstanceOf(IdnesParser.RateLimitedException.class);
+        assertThat(cache.get("idnes", List::of)).isEmpty();
+    }
+
+    @Test void partialPageSurvivesNetworkFailureUntilShortRetry() throws Exception {
+        AtomicLong now = new AtomicLong(1);
+        SourceListingCache cache = new SourceListingCache(now::get);
+        assertThat(cache.get("bazos", () -> {
+            throw new SourceListingCache.Partial(List.of(row), new IOException("second page failed"));
+        })).containsExactly(row);
+        now.addAndGet(119_999);
+        assertThat(cache.get("bazos", List::of)).containsExactly(row);
+        now.incrementAndGet();
+        assertThat(cache.get("bazos", List::of)).isEmpty();
+    }
 }
