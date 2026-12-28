@@ -207,6 +207,41 @@ class ParserServiceSourcesTest {
     }
 
     @Test
+    void independentSourcesOverlapButMergeInStableOrder() throws Exception {
+        var filter = filter("PRAHA", "Praha");
+        var region = filter.getRegion();
+        var bothStarted = new java.util.concurrent.CountDownLatch(2);
+        var first = row("Sreality", "Praha", 15000);
+        var second = row("Bezrealitky", "Praha", 16000);
+        when(sreality.fetchListings(eq("PRAHA"), any())).thenAnswer(call -> {
+            bothStarted.countDown();
+            assertThat(bothStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            return List.of(first);
+        });
+        when(bezrealitky.fetchListings(region)).thenAnswer(call -> {
+            bothStarted.countDown();
+            assertThat(bothStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            return List.of(second);
+        });
+        var parser = service(false, false);
+        assertThat(parser.fetchListingsForFilter(filter)).containsExactly(first, second);
+        assertThat(parser.fetchListingsForFilter(filter)).containsExactly(first, second);
+        verify(sreality).fetchListings(eq("PRAHA"), any());
+        verify(bezrealitky).fetchListings(region);
+    }
+
+    @Test
+    void failedParallelSourceDoesNotDiscardOtherResults() throws Exception {
+        var filter = filter("PRAHA", "Praha");
+        var other = row("Bezrealitky", "Praha", 16000);
+        when(sreality.fetchListings(eq("PRAHA"), any())).thenThrow(new IOException("timeout"));
+        when(bezrealitky.fetchListings(filter.getRegion())).thenReturn(List.of(other));
+        var parser = service(false, false);
+        assertThat(parser.fetchListingsForFilter(filter)).containsExactly(other);
+        assertThat(parser.getLastRunStats().srealityRaw()).isZero();
+    }
+
+    @Test
     void repeatedRegionalCollectionsShareExternalResultsButRefreshOwnerListings() throws Exception {
         UserFilter filter = filter("PRAHA", "Praha");
         idnes = spy(new IdnesParser());

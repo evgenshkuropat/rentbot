@@ -2565,6 +2565,10 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         return text.toString();
     }
 
+    private static String timingSeconds(long millis) {
+        return millis < 0 ? "—" : String.format(java.util.Locale.ROOT, "%.1f с", millis / 1000.0);
+    }
+
     private String healthStatusText() {
         SchedulerRunStats scheduler = schedulerService.getLastRunStats();
         ParserRunStats parser = parserService.getLastRunStats();
@@ -2581,6 +2585,13 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 + "\n📤 Нових надіслано: " + scheduler.totalSent()
                 + "\n📦 У фінальній видачі: " + scheduler.aggregateFinal()
                 + "\n🧪 До diversify: " + scheduler.aggregateFilteredBase()
+                + "\n\n⏱ Тривалість циклу: " + timingSeconds(scheduler.timing().cycleMs())
+                + "\nПідготовка Bazoš: " + timingSeconds(scheduler.timing().bazosWarmupMs())
+                + "\nЗбір за регіонами: " + timingSeconds(scheduler.timing().regionsMs())
+                + "\nВід початку циклу до першого надсилання: " + timingSeconds(scheduler.timing().firstSentMs())
+                + "\nВід збору регіону до надсилання (середнє / макс.): "
+                + timingSeconds(scheduler.timing().averageReadyToSentMs()) + " / "
+                + timingSeconds(scheduler.timing().maxReadyToSentMs())
                 + "\n\n📡 Останній парсинг:"
                 + "\nSreality: " + parser.srealityRaw()
                 + "\niDNES: " + parser.idnesRaw()

@@ -12,7 +12,7 @@ class AdminStatisticsMessagesTest {
     void rendersRealFreeAndOwnerCountsFromCompletedCycleInsteadOfLastFetch() {
         var counts = ListingSourceCounts.from(List.of(ListingSourceCountsTest.row("Owner"),
                 ListingSourceCountsTest.row("RealFree|possible-owner"), ListingSourceCountsTest.row("DigiReality Owner")));
-        var cycle = new SchedulerRunStats(1, 1, 1, 3, 3, 1, 0, 3, 3, 1, 1, counts, counts);
+        var cycle = new SchedulerRunStats(1, 1, 1, 3, 3, 1, 0, 3, 3, 1, 1, counts, counts, SchedulerRunStats.Timing.EMPTY);
         var parser = new ParserRunStats(100, 0, 0, 0, 0, 100, 100, 25,
                 ListingSourceCounts.empty(), ListingSourceCounts.empty());
         String text = AdminStatisticsMessages.parsingStats(parser, cycle);

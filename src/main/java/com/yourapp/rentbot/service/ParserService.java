@@ -20,6 +20,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 @Service
@@ -124,121 +126,44 @@ public class ParserService {
         Region region = filter != null ? filter.getRegion() : null;
         String regionKey = region != null && region.getCode() != null ? region.getCode() : "DEFAULT";
 
-        Integer srealityDistrictId = null;
+        long started = System.nanoTime();
+        Integer district = SrealityParser.getDistrictId(regionKey);
+        // Only independent HTTP work runs off-thread. The owner query stays in the caller's transaction.
+        CompletableFuture<List<ListingDto>> sreality = district == null
+                ? CompletableFuture.completedFuture(List.of())
+                : CompletableFuture.supplyAsync(() -> loadSource("Sreality", regionKey,
+                        () -> sourceCache.get("sreality:" + regionKey,
+                                () -> srealityParser.fetchListings(regionKey, district))), Thread::startVirtualThread);
 
-        if (region != null && region.getCode() != null) {
-            srealityDistrictId = SrealityParser.getDistrictId(region.getCode());
-        }
-
-        List<ListingDto> all = new ArrayList<>();
-        int srealityRaw = 0;
-        int idnesRaw = 0;
-        int bezrealitkyRaw = 0;
-        int bazosRaw = 0;
-        int digirealityRaw = 0;
-        int realfreeRaw = 0;
-
-        try {
-
-            if (srealityDistrictId != null) {
-
-                List<ListingDto> sreality =
-                        sourceCache.get("sreality:" + regionKey, () -> srealityParser.fetchListings(region.getCode(), SrealityParser.getDistrictId(region.getCode())));
-                srealityRaw = sreality.size();
-
-                log.info("Sreality listings region={} count={}", regionTitle(region), sreality.size());
-
-                all.addAll(sreality);
-
-            } else {
-
-                log.info("Sreality skipped region={} reason=district_id_is_null", regionTitle(region));
+        List<ListingDto> idnes = idnesEnabled
+                ? loadSource("iDNES", regionKey, () -> idnesParser.fetchListings(region, null)) : List.of();
+        List<ListingDto> bezrealitky = loadSource("Bezrealitky", regionKey,
+                () -> sourceCache.get("bezrealitky:" + regionKey, () -> bezrealitkyParser.fetchListings(region)));
+        List<ListingDto> owners = loadSource("Owner", regionKey, () -> ownerListingService.fetchApprovedListings(region));
+        List<ListingDto> digi = digiRealityEnabled
+                ? loadSource("DigiReality", regionKey, () -> digiRealityParser.fetchListings(region)) : List.of();
+        List<ListingDto> bazos = loadSource("Bazos", regionKey, () -> sourceCache.get("bazos:" + regionKey, () -> {
+            if (bazosParser.isRateLimitedForCurrentCycle()) {
+                String reason = bazosParser.currentSkipReason();
+                long remaining = bazosParser.currentSkipRemainingSeconds();
+                log.info("Bazos skipped region={} reason={} cooldownRemainingSeconds={}", regionTitle(region), reason, remaining);
+                throw new SourceListingCache.Deferred(reason);
             }
+            bazosLastAttempt.put(regionKey, bazosAttemptSequence.incrementAndGet());
+            return bazosParser.fetchForCache(region);
+        }));
+        List<ListingDto> realfree = realFreeEnabled
+                ? loadSource("RealFree", regionKey, () -> realFreeParser.fetchListings(region)) : List.of();
 
-        } catch (Exception e) {
-            log.warn("Sreality parser failed region={} error={}", regionTitle(region), e.getMessage());
-        }
-
-        if (idnesEnabled) {
-            try {
-                List<ListingDto> idnes = idnesParser.fetchListings(region, null);
-                idnesRaw = idnes.size();
-
-                log.info("iDNES listings region={} count={}", regionTitle(region), idnes.size());
-
-                all.addAll(idnes);
-
-            } catch (IdnesParser.RateLimitedException e) {
-                if (e.isNewCooldown()) {
-                    log.warn("iDNES request cooldown activated region={} error={}", regionTitle(region), e.getMessage());
-                } else {
-                    log.debug("iDNES skipped region={} reason={}", regionTitle(region), e.getMessage());
-                }
-            } catch (Exception e) {
-                log.warn("iDNES parser failed region={} error={}", regionTitle(region), e.getMessage());
-            }
-        }
-
-        try {
-            List<ListingDto> bezrealitky =
-                    sourceCache.get("bezrealitky:" + regionKey, () -> bezrealitkyParser.fetchListings(region));
-            bezrealitkyRaw = bezrealitky.size();
-
-            log.info("Bezrealitky listings region={} count={}", regionTitle(region), bezrealitky.size());
-
-            all.addAll(bezrealitky);
-
-        } catch (Exception e) {
-            log.warn("Bezrealitky parser failed region={} error={}", regionTitle(region), e.getMessage());
-        }
-
-        try {
-            List<ListingDto> ownerListings = ownerListingService.fetchApprovedListings(region);
-            log.info("Owner listings region={} count={}", regionTitle(region), ownerListings.size());
-            all.addAll(ownerListings);
-        } catch (Exception e) {
-            log.warn("Owner listings failed region={} error={}", regionTitle(region), e.getMessage());
-        }
-
-        if (digiRealityEnabled) {
-            try {
-                List<ListingDto> digiReality = digiRealityParser.fetchListings(region);
-                digirealityRaw = digiReality.size();
-                all.addAll(digiReality);
-            } catch (Exception e) {
-                log.warn("DigiReality parser failed region={} error={}", regionTitle(region), e.getMessage());
-            }
-        }
-
-        try {
-            List<ListingDto> bazos = sourceCache.get("bazos:" + regionKey, () -> {
-                if (bazosParser.isRateLimitedForCurrentCycle()) {
-                    String reason = bazosParser.currentSkipReason();
-                    long remaining = bazosParser.currentSkipRemainingSeconds();
-                    log.info("Bazos skipped region={} reason={} cooldownRemainingSeconds={}", regionTitle(region), reason, remaining);
-                    throw new SourceListingCache.Deferred("Bazos requests paused reason=" + reason + " cooldownRemainingSeconds=" + remaining);
-                }
-                bazosLastAttempt.put(regionKey, bazosAttemptSequence.incrementAndGet());
-                return bazosParser.fetchForCache(region);
-            });
-            bazosRaw = bazos.size();
-            all.addAll(bazos);
-            log.info("Bazos listings region={} count={}", regionTitle(region), bazos.size());
-
-        } catch (Exception e) {
-            log.warn("Bazos parser failed region={} error={}", regionTitle(region), e.getMessage());
-        }
-
-        if (realFreeEnabled) {
-            try {
-                List<ListingDto> realfree = realFreeParser.fetchListings(region);
-                realfreeRaw = realfree.size();
-                all.addAll(realfree);
-            } catch (Exception e) {
-                log.warn("RealFree parser failed region={} error={}", regionTitle(region), e.getMessage());
-            }
-        }
-
+        // Preserve the original tie-break order regardless of request completion order.
+        List<ListingDto> srealityRows = sreality.join();
+        List<ListingDto> all = new ArrayList<>(srealityRows);
+        all.addAll(idnes);
+        all.addAll(bezrealitky);
+        all.addAll(owners);
+        all.addAll(digi);
+        all.addAll(bazos);
+        all.addAll(realfree);
         all = dedupeByLink(all);
         int afterDedupeByLink = all.size();
 
@@ -246,15 +171,33 @@ public class ParserService {
         all = dedupeBySignature(all);
         int afterDedupeBySignature = all.size();
         log.info("RealFree pipeline region={} raw={} afterLink={} afterSignature={}", regionTitle(region),
-                realfreeRaw, realfreeAfterLink, ListingSourceCounts.from(all).realfree());
+                realfree.size(), realfreeAfterLink, ListingSourceCounts.from(all).realfree());
 
-        lastRunStats.set(new ParserRunStats(srealityRaw, idnesRaw, bezrealitkyRaw, bazosRaw,
-                digirealityRaw, afterDedupeByLink, afterDedupeBySignature, realfreeRaw,
+        lastRunStats.set(new ParserRunStats(srealityRows.size(), idnes.size(), bezrealitky.size(), bazos.size(),
+                digi.size(), afterDedupeByLink, afterDedupeBySignature, realfree.size(),
                 ListingSourceCounts.empty(), ListingSourceCounts.empty()));
 
-        log.info("All listings region={} count={}", regionTitle(region), all.size());
+        log.info("All listings region={} count={} durationMs={}", regionTitle(region), all.size(),
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
 
         return all;
+    }
+
+    private List<ListingDto> loadSource(String source, String region, SourceListingCache.Loader loader) {
+        long started = System.nanoTime();
+        try {
+            List<ListingDto> rows = loader.load();
+            log.info("{} listings region={} count={}", source, region, rows.size());
+            return rows;
+        } catch (SourceListingCache.Deferred e) {
+            log.debug("{} deferred region={} reason={}", source, region, e.getMessage());
+        } catch (Exception e) {
+            log.warn("{} parser failed region={} error={}", source, region, e.getMessage());
+        } finally {
+            log.info("Source timing source={} region={} durationMs={}", source, region,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+        }
+        return List.of();
     }
 
     public List<ListingDto> filterForUser(List<ListingDto> all, UserFilter filter) {
@@ -295,14 +238,17 @@ public class ParserService {
                 .toList();
 
         List<ListingDto> filtered = selectUnseenFirst(filteredBase, alreadySent, 4, 20);
-        logFilterDiagnosticsBySource(all, filter, regionTitle, regionCode, needLayout, maxPrice, groupCode);
-        if (ListingSourceCounts.from(all).realfree() > 0) {
-            log.info("RealFree selection user={} region={} group={} input={} afterFilters={} afterDiversify={}",
-                    filter.getTelegramUserId(), regionTitle, groupCode, ListingSourceCounts.from(all).realfree(),
-                    ListingSourceCounts.from(filteredBase).realfree(), ListingSourceCounts.from(filtered).realfree());
+        var baseCounts = ListingSourceCounts.from(filteredBase);
+        var finalCounts = ListingSourceCounts.from(filtered);
+        if (log.isDebugEnabled()) {
+            logFilterDiagnosticsBySource(all, filter, regionTitle, regionCode, needLayout, maxPrice, groupCode);
+            int input = ListingSourceCounts.from(all).realfree();
+            if (input > 0) {
+                log.debug("RealFree selection user={} region={} group={} input={} afterFilters={} afterDiversify={}",
+                        filter.getTelegramUserId(), regionTitle, groupCode, input, baseCounts.realfree(), finalCounts.realfree());
+            }
         }
-        return new FilterResult(filtered, lastRunStats.get().withFilterCounts(
-                ListingSourceCounts.from(filteredBase), ListingSourceCounts.from(filtered)));
+        return new FilterResult(filtered, lastRunStats.get().withFilterCounts(baseCounts, finalCounts));
     }
 
     public record FilterResult(List<ListingDto> listings, ParserRunStats stats) {
@@ -367,7 +313,7 @@ public class ParserService {
 
         diagnosticsBySource.forEach((source, d) -> {
             if ("RealFree".equalsIgnoreCase(OwnerSignalDetector.visibleSource(source))) {
-                log.info("RealFree filters user={} region={} input={} passed={} rejectedLayout={} rejectedMaxPrice={} rejectedCity={} rejectedDistrict={} rejectedMinPrice={}",
+                log.debug("RealFree filters user={} region={} input={} passed={} rejectedLayout={} rejectedMaxPrice={} rejectedCity={} rejectedDistrict={} rejectedMinPrice={}",
                         filter.getTelegramUserId(), regionTitle, d.total, d.passed, d.rejectedLayout, d.rejectedMaxPrice,
                         d.rejectedRegion, d.rejectedRegionGroup, d.rejectedMinPrice);
             }

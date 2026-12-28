@@ -38,12 +38,18 @@ class SchedulerStatisticsTest {
         var scheduler = scheduler();
         scheduler.tick();
         assertThat(scheduler.getLastRunStats().totalSent()).isEqualTo(1);
+        var timing = scheduler.getLastRunStats().timing();
+        assertThat(timing.firstSentMs()).isBetween(0L, timing.cycleMs());
+        assertThat(timing.averageReadyToSentMs()).isBetween(0L, timing.firstSentMs());
+        assertThat(timing.maxReadyToSentMs()).isEqualTo(timing.averageReadyToSentMs());
         assertThat(scheduler.getLastDeliveryOutcomes().values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(5);
         assertThat(scheduler.getLastDeliveryOutcomes()).containsEntry(NotificationService.DeliveryOutcome.ALREADY_SENT, 1)
                 .containsEntry(NotificationService.DeliveryOutcome.UNAVAILABLE, 1)
                 .containsEntry(NotificationService.DeliveryOutcome.FAILED, 1);
         scheduler.tick();
         assertThat(scheduler.getLastDeliveryOutcomes()).isEmpty();
+        assertThat(scheduler.getLastRunStats().timing().firstSentMs()).isEqualTo(-1);
+        assertThat(scheduler.getLastRunStats().timing().averageReadyToSentMs()).isEqualTo(-1);
     }
 
     @Test

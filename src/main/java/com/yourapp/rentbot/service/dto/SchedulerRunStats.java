@@ -13,6 +13,11 @@ public record SchedulerRunStats(
         int ownerMatches,
         int usersWithOwnerMatches,
         ListingSourceCounts filteredBaseSources,
-        ListingSourceCounts finalSources
+        ListingSourceCounts finalSources,
+        Timing timing
 ) {
+    public record Timing(long cycleMs, long bazosWarmupMs, long regionsMs, long firstSentMs,
+                         long averageReadyToSentMs, long maxReadyToSentMs) {
+        public static final Timing EMPTY = new Timing(0, 0, 0, -1, -1, -1);
+    }
 }

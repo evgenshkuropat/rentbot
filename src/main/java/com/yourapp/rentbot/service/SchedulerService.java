@@ -14,6 +14,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import static java.util.concurrent.TimeUnit.NANOSECONDS;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
@@ -32,7 +34,7 @@ public class SchedulerService {
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicReference<SchedulerRunStats> lastRunStats =
-            new AtomicReference<>(new SchedulerRunStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ListingSourceCounts.empty(), ListingSourceCounts.empty()));
+            new AtomicReference<>(new SchedulerRunStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ListingSourceCounts.empty(), ListingSourceCounts.empty(), SchedulerRunStats.Timing.EMPTY));
     private final AtomicReference<Map<NotificationService.DeliveryOutcome, Integer>> lastDeliveryOutcomes =
             new AtomicReference<>(Map.of());
 
@@ -88,6 +90,7 @@ public class SchedulerService {
     }
 
     private void runScheduler() {
+        long cycleStart = System.nanoTime();
         parserService.resetBazosRateLimitCycle();
         parserService.resetSrealityTemporaryUnavailableCycle();
 
@@ -105,7 +108,8 @@ public class SchedulerService {
         if (users.isEmpty()) {
             log.info("Scheduler: no active users");
             lastDeliveryOutcomes.set(Map.of());
-            updateLastRunStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ListingSourceCounts.empty(), ListingSourceCounts.empty());
+            updateLastRunStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ListingSourceCounts.empty(), ListingSourceCounts.empty(),
+                    new SchedulerRunStats.Timing(NANOSECONDS.toMillis(System.nanoTime() - cycleStart), 0, 0, -1, -1, -1));
             return;
         }
 
@@ -120,7 +124,12 @@ public class SchedulerService {
                         .ifPresent(search -> bazosRegions.add(search.getRegion()));
             }
         }
+        long warmupStart = System.nanoTime();
         parserService.refreshBazosForRegions(bazosRegions);
+        long warmupMs = NANOSECONDS.toMillis(System.nanoTime() - warmupStart);
+        long regionNanos = 0, firstSentMs = -1, totalDelayNanos = 0, maxDelayNanos = 0;
+        int timedSends = 0;
+        Map<ListingDto, Long> readyAt = new IdentityHashMap<>();
 
         Map<String, List<ListingDto>> listingsCache = new HashMap<>();
 
@@ -154,7 +163,11 @@ public class SchedulerService {
                     List<ListingDto> allListings = listingsCache.get(cacheKey);
 
                     if (allListings == null) {
+                        long fetchStart = System.nanoTime();
                         allListings = parserService.fetchListingsForFilter(user);
+                        long ready = System.nanoTime();
+                        regionNanos += ready - fetchStart;
+                        for (ListingDto row : allListings) readyAt.putIfAbsent(row, ready);
                         listingsCache.put(cacheKey, allListings);
                         parserRuns++;
                         log.info("Scheduler: parsed key={} listings={}", cacheKey, allListings.size());
@@ -177,7 +190,11 @@ public class SchedulerService {
                             String premiumCacheKey = cacheKey(premiumFilter);
                             List<ListingDto> premiumListings = listingsCache.get(premiumCacheKey);
                             if (premiumListings == null) {
+                                long fetchStart = System.nanoTime();
                                 premiumListings = parserService.fetchListingsForFilter(premiumFilter);
+                                long ready = System.nanoTime();
+                                regionNanos += ready - fetchStart;
+                                for (ListingDto row : premiumListings) readyAt.putIfAbsent(row, ready);
                                 listingsCache.put(premiumCacheKey, premiumListings);
                                 parserRuns++;
                                 log.info("Scheduler: parsed premium key={} listings={}", premiumCacheKey, premiumListings.size());
@@ -258,6 +275,15 @@ public class SchedulerService {
                         if (outcome == null) outcome = NotificationService.DeliveryOutcome.FAILED;
                         deliveryOutcomes.merge(outcome, 1, Integer::sum);
                         if (outcome == NotificationService.DeliveryOutcome.SENT) {
+                            long sentAt = System.nanoTime();
+                            if (firstSentMs < 0) firstSentMs = NANOSECONDS.toMillis(sentAt - cycleStart);
+                            Long ready = readyAt.get(listing);
+                            if (ready != null) {
+                                long elapsed = sentAt - ready;
+                                totalDelayNanos += elapsed;
+                                maxDelayNanos = Math.max(maxDelayNanos, elapsed);
+                                timedSends++;
+                            }
                             sentForUser++;
                             totalSent++;
                             if (premiumLinks.contains(listing.link())) {
@@ -311,6 +337,13 @@ public class SchedulerService {
                 totalCandidates - totalSendAttempts - unattemptedInactive - totalSkippedByLimit
                         - unattemptedLimitAlreadySent - unattemptedProcessingError);
 
+        var timing = new SchedulerRunStats.Timing(NANOSECONDS.toMillis(System.nanoTime() - cycleStart),
+                warmupMs, NANOSECONDS.toMillis(regionNanos), firstSentMs,
+                timedSends == 0 ? -1 : NANOSECONDS.toMillis(totalDelayNanos / timedSends),
+                timedSends == 0 ? -1 : NANOSECONDS.toMillis(maxDelayNanos));
+        log.info("Scheduler timing cycleMs={} bazosWarmupMs={} regionsMs={} firstSentMs={} averageReadyToSentMs={} maxReadyToSentMs={} timedSends={}",
+                timing.cycleMs(), warmupMs, timing.regionsMs(), firstSentMs, timing.averageReadyToSentMs(),
+                timing.maxReadyToSentMs(), timedSends);
         updateLastRunStats(
                 usersProcessed,
                 usersWithMatches,
@@ -324,7 +357,7 @@ public class SchedulerService {
                 ownerMatches,
                 usersWithOwnerMatches,
                 aggregateBase,
-                aggregateFinal
+                aggregateFinal, timing
         );
     }
 
@@ -352,7 +385,7 @@ public class SchedulerService {
                                     int ownerMatches,
                                     int usersWithOwnerMatches,
                                     ListingSourceCounts baseSources,
-                                    ListingSourceCounts finalSources) {
+                                    ListingSourceCounts finalSources, SchedulerRunStats.Timing timing) {
         lastRunStats.set(new SchedulerRunStats(
                 usersProcessed,
                 usersWithMatches,
@@ -366,7 +399,7 @@ public class SchedulerService {
                 ownerMatches,
                 usersWithOwnerMatches,
                 baseSources,
-                finalSources
+                finalSources, timing
         ));
         lastCompletedAt.set(Instant.now());
     }
