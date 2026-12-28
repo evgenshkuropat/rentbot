@@ -286,7 +286,7 @@ public class ParserService {
 
 
         List<ListingDto> filteredBase = all.stream()
-                .filter(x -> needLayout == null || layoutMatches(needLayout, x.layout()))
+                .filter(x -> needLayout == null || layoutMatches(needLayout, x))
                 .filter(x -> maxPrice == null || maxPrice == 0 || (x.priceCzk() > 0 && x.priceCzk() <= maxPrice))
                 .filter(x -> matchesRegion(x, regionTitle, regionCode))
                 .filter(x -> matchesRegionGroup(x.locality(), groupCode))
@@ -335,7 +335,7 @@ public class ParserService {
                 diagnostics.blankLocality++;
             }
 
-            if (needLayout != null && !layoutMatches(needLayout, x.layout())) {
+            if (needLayout != null && !layoutMatches(needLayout, x)) {
                 diagnostics.rejectedLayout++;
                 continue;
             }
@@ -704,12 +704,17 @@ public class ParserService {
         return -1;
     }
 
-    private boolean layoutMatches(String needLayout, String listingLayout) {
+    private boolean layoutMatches(String needLayout, ListingDto listing) {
         String normalizedNeed = normalizeLayout(needLayout);
-        String normalizedListing = normalizeLayout(listingLayout);
+        String normalizedListing = normalizeLayout(listing.layout());
 
         if (normalizedNeed == null) return true;
         if (normalizedListing == null) return false;
+
+        // The owner form stores the category, not an exact kitchen configuration.
+        if (OwnerSignalDetector.isVerifiedOwnerListing(listing) && normalizedListing.matches("[1-4]")) {
+            return normalizedNeed.equals(normalizedListing) || normalizedNeed.startsWith(normalizedListing + "+");
+        }
 
         if ("room".equals(normalizedNeed) || "pokoj".equals(normalizedNeed)) {
             return normalizedListing.equals("room") || normalizedListing.equals("pokoj");

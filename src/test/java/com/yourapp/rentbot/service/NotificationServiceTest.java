@@ -33,6 +33,19 @@ class NotificationServiceTest {
     private RealFreeParser realFreeParser;
 
     @Test
+    void failedHistoryWriteAfterSuccessfulPhotoDoesNotSendTextAgain() throws Exception {
+        var row = photoListing("https://images.example/flat.jpg");
+        when(listingCacheService.put(row)).thenReturn("token");
+        when(sentLogRepo.save(any())).thenThrow(new IllegalStateException("History unavailable"));
+
+        assertThat(service().sendWithOutcome(activeUser(100L), row, false))
+                .isEqualTo(NotificationService.DeliveryOutcome.FAILED);
+        verify(telegramClient).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
+        org.mockito.Mockito.verifyNoMoreInteractions(telegramClient);
+        verify(sentLogRepo).save(any());
+    }
+
+    @Test
     void failedTextDeliveryIsReportedWithoutMarkingSent() throws Exception {
         var row = listing("https://example.test/failed");
         when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class)))

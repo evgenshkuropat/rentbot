@@ -17,6 +17,20 @@ class OwnerListingInputParserTest {
     @Mock private RegionRepo regions;
 
     @Test
+    void acceptsLocalizedRoomNamesAndRejectsAmbiguousInput() {
+        var parser = new OwnerListingInputParser(regions);
+        for (String room : List.of("Кімната", "комната", "pokoj", "ROOM")) {
+            assertThat(parser.layout(room)).isEqualTo("ROOM");
+        }
+        assertThat(parser.layout("12")).isNull();
+        assertThat(parser.layout("2 + kk")).isEqualTo("2");
+        assertThat(parser.layout("5+1")).isEqualTo("4");
+        assertThat(parser.price("15 000 + 3 000")).isNull();
+        assertThat(parser.price("-12000")).isNull();
+        assertThat(parser.price("18\u00a0500 Kč")).isEqualTo(18500);
+    }
+
+    @Test
     void recognizesRegionLayoutPriceAndConfirmationAcrossLanguages() {
         Region praha = new Region();
         praha.setTitle("Praha");

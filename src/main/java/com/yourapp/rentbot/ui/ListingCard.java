@@ -10,18 +10,24 @@ import java.util.Locale;
 public record ListingCard(String text, List<MessageEntity> entities) {
 
     public static ListingCard format(String title, Integer priceCzk, String locality, String source,
-                                     String freshness, String ownerBadge, String position, Language lang) {
+                                     String freshness, String ownerBadge, String position, Language lang, String contact) {
         // Keep the full set of fields within Telegram's 1024-character photo caption limit.
-        String heading = field(title, 300);
+        String contactLine = contactLine(contact, lang);
         String price = priceText(priceCzk, lang);
         String details = field(source, 160);
         if (!freshness.isBlank()) {
             details = freshness + " · " + details;
         }
 
+        // Reserve the contact and footer before shortening the two variable-length fields.
+        int reserved = contactLine.length() + price.length() + details.length()
+                + ownerBadge.length() + position.length() + 6;
+        int limit = Math.max(2, Math.min(300, (1024 - reserved) / 2));
+        String heading = field(title, limit);
         StringBuilder text = new StringBuilder(heading)
                 .append('\n').append(price)
-                .append('\n').append(field(locality, 300))
+                .append('\n').append(field(locality, limit))
+                .append(contactLine)
                 .append("\n\n").append(details);
         if (!ownerBadge.isBlank()) {
             text.append('\n').append(ownerBadge.strip());
@@ -36,6 +42,17 @@ public record ListingCard(String text, List<MessageEntity> entities) {
             entities.add(bold(heading.length() + 1, price.length()));
         }
         return new ListingCard(text.toString(), List.copyOf(entities));
+    }
+
+    public static String contactLine(String contact, Language lang) {
+        if (contact == null || contact.isBlank()) return "";
+        String label = switch (lang) {
+            case RU -> "Контакт владельца";
+            case UA -> "Контакт власника";
+            case CZ -> "Kontakt na majitele";
+            case EN -> "Owner contact";
+        };
+        return "\n📞 " + label + " · " + contact.strip();
     }
 
     private static String priceText(Integer priceCzk, Language lang) {

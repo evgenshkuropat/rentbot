@@ -84,12 +84,13 @@ public class NotificationService {
 
         ListingCard card = ListingCard.format(listing.title(), listing.priceCzk(), listing.locality(),
                 displaySource(listing.source(), lang), formatAddedAt(listing.foundAt(), lang),
-                ownerBadge(listing, premiumUser, lang), "", lang);
+                ownerBadge(listing, premiumUser, lang), "", lang, listing.ownerContact());
 
         String token = listingCacheService.put(listing);
-        String link = safeUrl(listing.link());
+        String link = listing.link();
 
         try {
+            boolean photoSent = false;
             if (hasUsablePhotoUrl(listing.photoUrl()) && !isFailedPhotoCached(listing.photoUrl())) {
                 try {
                     telegramClient.execute(
@@ -102,8 +103,7 @@ public class NotificationService {
                                     .build()
                     );
 
-                    saveSent(chatId, key);
-                    return DeliveryOutcome.SENT;
+                    photoSent = true;
 
                 } catch (TelegramApiException e) {
                     String msg = e.getMessage();
@@ -124,7 +124,10 @@ public class NotificationService {
                 }
             }
 
-            sendTextFallback(chatId, card, token, link, lang);
+            if (!photoSent) {
+                sendTextFallback(chatId, card, token, link, lang);
+            }
+            // A persistence error after Telegram accepted the message must never trigger text fallback.
             saveSent(chatId, key);
             return DeliveryOutcome.SENT;
 
@@ -263,17 +266,6 @@ public class NotificationService {
         log.setTelegramUserId(telegramUserId);
         log.setListingKey(key);
         sentLogRepo.save(log);
-    }
-
-    private String safeUrl(String url) {
-        if (url == null || url.isBlank()) {
-            return "https://t.me/zhytloCZ_bot";
-        }
-        String lower = url.toLowerCase();
-        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
-            return "https://t.me/evzen_cz";
-        }
-        return url;
     }
 
     private String displaySource(String source, Language lang) {

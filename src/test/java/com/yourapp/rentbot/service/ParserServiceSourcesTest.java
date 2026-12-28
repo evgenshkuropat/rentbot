@@ -27,6 +27,37 @@ class ParserServiceSourcesTest {
     @Mock PremiumService premium;
 
     @Test
+    void ownerFormCategoriesMatchOnlyTheRequestedLayoutInBothSearches() {
+        var repo = mock(com.yourapp.rentbot.repo.OwnerListingRepo.class);
+        var ownerService = new OwnerListingService(repo);
+        var input = new OwnerListingInputParser(null);
+        var parser = service(true, true);
+        var filter = filter("PRAHA", "Praha");
+        var row = new com.yourapp.rentbot.domain.OwnerListing();
+        row.setTitle("Byt");
+        row.setDescription("x".repeat(2000));
+        row.setContact("@test_owner");
+        row.setLocality("Praha 2");
+        row.setPriceCzk(15000);
+        when(repo.findByRegionAndStatus(any(), any())).thenReturn(List.of(row));
+        for (String layout : List.of("1+kk", "2+1", "3+kk", "4+1", "pokoj")) {
+            row.setLayout(input.layout(layout));
+            var rows = ownerService.fetchApprovedListings(filter.getRegion());
+            assertThat(rows.getFirst().title()).isEqualTo("Byt");
+            assertThat(rows.getFirst().ownerContact()).isEqualTo("@test_owner");
+            for (String category : List.of("1", "2", "3", "4", "ROOM")) {
+                filter.setLayout(category);
+                int expected = category.equals(row.getLayout()) ? 1 : 0;
+                assertThat(parser.filterForUser(rows, filter)).hasSize(expected);
+                assertThat(parser.filterForScheduler(rows, filter).listings()).hasSize(expected);
+            }
+        }
+        filter.setLayout("2");
+        row.setLayout("2+1");
+        assertThat(parser.filterForUser(ownerService.fetchApprovedListings(filter.getRegion()), filter)).hasSize(1);
+    }
+
+    @Test
     void unseenListingCannotBeHiddenBehindTwentyAlreadySentListings() {
         var filter = filter("PRAHA", "Praha");
         var rows = java.util.stream.IntStream.range(0, 21).mapToObj(i ->

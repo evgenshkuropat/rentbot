@@ -10,6 +10,11 @@ public record ListingDto(
         String locality,
         String photoUrl,
         String source,
-        LocalDateTime foundAt
+        LocalDateTime foundAt,
+        String ownerContact
 ) {
+    public ListingDto(String title, int priceCzk, String link, String layout, String locality,
+                      String photoUrl, String source, LocalDateTime foundAt) {
+        this(title, priceCzk, link, layout, locality, photoUrl, source, foundAt, null);
+    }
 }

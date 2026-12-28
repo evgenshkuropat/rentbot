@@ -734,7 +734,19 @@ public class Keyboards {
                 .build();
     }
 
-    public static InlineKeyboardMarkup listingKeyboard(String token, String link, Language lang) {
+    private static InlineKeyboardRow listingAction(String link, Language lang) {
+        if (link != null && link.startsWith("owner:")) {
+            String label = switch (lang) {
+                case UA -> "📋 Опис і контакт власника";
+                case RU -> "📋 Описание и контакт владельца";
+                case CZ -> "📋 Popis a kontakt na majitele";
+                case EN -> "📋 Description and owner contact";
+            };
+            return new InlineKeyboardRow(button(label, "LISTING:OWNER:" + link.substring("owner:".length())));
+        }
+        if (link == null || !link.matches("(?i)https?://.+")) {
+            link = "https://t.me/zhytloCZ_bot";
+        }
         InlineKeyboardRow row1 = new InlineKeyboardRow();
         row1.add(InlineKeyboardButton.builder()
                 .text(switch (lang) {
@@ -745,6 +757,12 @@ public class Keyboards {
                 })
                 .url(link)
                 .build());
+
+        return row1;
+    }
+
+    public static InlineKeyboardMarkup listingKeyboard(String token, String link, Language lang) {
+        InlineKeyboardRow row1 = listingAction(link, lang);
 
         InlineKeyboardRow row2 = new InlineKeyboardRow();
         row2.add(InlineKeyboardButton.builder()
@@ -763,16 +781,7 @@ public class Keyboards {
     }
 
     public static InlineKeyboardMarkup favoriteKeyboard(String key, String link, Language lang) {
-        InlineKeyboardRow row1 = new InlineKeyboardRow();
-        row1.add(InlineKeyboardButton.builder()
-                .text(switch (lang) {
-                    case RU -> "🔗 Открыть объявление";
-                    case CZ -> "🔗 Otevřít inzerát";
-                    case EN -> "🔗 Open listing";
-                    default -> "🔗 Відкрити оголошення";
-                })
-                .url(link)
-                .build());
+        InlineKeyboardRow row1 = listingAction(link, lang);
 
         InlineKeyboardRow row2 = new InlineKeyboardRow();
         row2.add(InlineKeyboardButton.builder()

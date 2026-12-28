@@ -30,19 +30,19 @@ public class OwnerListingInputParser {
 
     public String layout(String text) {
         if (text == null) return null;
-        String normalized = normalize(text);
-        if (normalized.equals("room") || normalized.contains("kimnata") || normalized.contains("komnata") || normalized.contains("pokoj")) return "ROOM";
-        if (normalized.startsWith("1")) return "1";
-        if (normalized.startsWith("2")) return "2";
-        if (normalized.startsWith("3")) return "3";
-        if (normalized.startsWith("4")) return "4";
+        String value = text.strip().toLowerCase(java.util.Locale.ROOT);
+        if (value.matches("room|кімната|комната|kimnata|komnata|pokoj")) return "ROOM";
+        if (value.matches("[1-8](?:\\s*\\+\\s*(?:kk|1)|\\s*kk)?|4\\+")) {
+            return value.charAt(0) >= '4' ? "4" : value.substring(0, 1);
+        }
         return null;
     }
 
     public Integer price(String text) {
         if (text == null) return null;
-        String digits = text.replaceAll("[^0-9]", "");
-        if (digits.isBlank()) return null;
+        String value = text.strip().replaceAll("(?iu)\\s*(?:Kč|CZK)$", "").strip();
+        if (!value.matches("[0-9]+|[0-9]{1,3}(?:\\p{Zs}[0-9]{3})+")) return null;
+        String digits = value.replaceAll("\\p{Zs}", "");
         try {
             int price = Integer.parseInt(digits);
             return price > 0 ? price : null;

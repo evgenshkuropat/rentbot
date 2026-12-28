@@ -24,6 +24,7 @@ import com.yourapp.rentbot.service.AdminStatisticsMessages;
 import com.yourapp.rentbot.service.ListingCacheService;
 import com.yourapp.rentbot.service.NotificationService;
 import com.yourapp.rentbot.service.OwnerListingService;
+import com.yourapp.rentbot.service.OwnerSignalDetector;
 import com.yourapp.rentbot.service.OwnerListingAdminMessages;
 import com.yourapp.rentbot.service.OwnerListingModerationService;
 import com.yourapp.rentbot.service.ParserService;
@@ -1300,6 +1301,22 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
     }
 
+    private OwnerListing approvedOwner(String rawId) {
+        Long id = parseLongOrNull(rawId);
+        if (id == null) return null;
+        return ownerListingService.findById(id)
+                .filter(row -> row.getStatus() == OwnerListing.Status.APPROVED).orElse(null);
+    }
+
+    private String unavailableOwner(Language lang) {
+        return switch (lang) {
+            case UA -> "Оголошення вже недоступне.";
+            case RU -> "Объявление больше недоступно.";
+            case CZ -> "Inzerát už není dostupný.";
+            case EN -> "This listing is no longer available.";
+        };
+    }
+
     private void onCallback(Update update) throws TelegramApiException {
         long chatId = update.getCallbackQuery().getMessage().getChatId();
         long userId = update.getCallbackQuery().getFrom().getId();
@@ -1326,6 +1343,19 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 .orElseGet(() -> flowService.getOrCreate(userId));
 
         Language lang = getUserLanguage(userId);
+
+        if (data.startsWith("LISTING:OWNER:")) {
+            OwnerListing owner = approvedOwner(data.substring("LISTING:OWNER:".length()));
+            if (owner == null) {
+                send(chatId, unavailableOwner(lang), null);
+            } else {
+                String description = owner.getDescription();
+                send(chatId, owner.getTitle()
+                        + (description == null || description.isBlank() ? "" : "\n\n" + description)
+                        + ListingCard.contactLine(owner.getContact(), lang), null);
+            }
+            return;
+        }
 
         if (data.equals("PREMIUM:CONTEXTUAL_OFFER")) {
             premiumMetricsService.record(userId, PremiumEvent.Type.CONTEXTUAL_OFFER_CLICKED);
@@ -2876,6 +2906,14 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         };
     }
 
+    private boolean availableInManualSearch(ListingDto listing) {
+        String link = listing.link();
+        if (link != null && link.startsWith("owner:")) {
+            return approvedOwner(link.substring("owner:".length())) != null;
+        }
+        return notificationService.isAvailableForDelivery(listing);
+    }
+
     private void sendCurrentListing(long chatId, long userId) throws TelegramApiException {
         List<ListingDto> listings = searchCache.get(userId);
         Language lang = getUserLanguage(userId);
@@ -2896,7 +2934,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         }
 
         // Drop unavailable cached results without leaving the user on an empty page.
-        while (!notificationService.isAvailableForDelivery(listings.get(index))) {
+        while (!availableInManualSearch(listings.get(index))) {
             listings = new java.util.ArrayList<>(listings);
             listings.remove(index);
             searchCache.put(userId, listings);
@@ -3030,10 +3068,10 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         Language lang = getUserLanguage(userId);
 
         ListingCard card = ListingCard.format(l.title(), l.priceCzk(), l.locality(),
-                displaySource(l.source(), lang), "", "", "", lang);
+                displaySource(l.source(), lang), "", "", "", lang, l.ownerContact());
 
         String tokenValue = listingCacheService.put(l);
-        String link = safeUrl(l.link());
+        String link = l.link();
 
         if (hasUsablePhotoUrl(l.photoUrl())) {
             try {
@@ -3065,13 +3103,16 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
     private void sendFavorite(long chatId, long userId, FavoriteListing fav) throws TelegramApiException {
         Language lang = getUserLanguage(userId);
 
-        ListingCard card = ListingCard.format(fav.getTitle(), fav.getPriceCzk(), fav.getLocality(),
-                displaySource(fav.getSource(), lang), "", "", "", lang);
+        boolean internal = fav.getLink().startsWith("owner:");
+        OwnerListing owner = internal ? approvedOwner(fav.getLink().substring("owner:".length())) : null;
+        String title = internal ? (owner == null ? unavailableOwner(lang) : owner.getTitle()) : fav.getTitle();
+        ListingCard card = ListingCard.format(title, fav.getPriceCzk(), fav.getLocality(),
+                displaySource(fav.getSource(), lang), "", "", "", lang, owner == null ? null : owner.getContact());
 
         int key = fav.getLink().hashCode();
         favoriteLinkCache.put(key, fav.getLink());
         favoriteLinkCacheAt.put(key, System.currentTimeMillis());
-        String link = safeUrl(fav.getLink());
+        String link = fav.getLink();
 
         if (hasUsablePhotoUrl(fav.getPhotoUrl())) {
             try {
@@ -3143,8 +3184,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
             return "—";
         }
 
-        String normalized = source.trim().toLowerCase();
-        if (normalized.contains("owner") || normalized.contains("власник")) {
+        if (OwnerSignalDetector.isVerifiedOwnerSource(source)) {
             return switch (lang) {
                 case RU -> "Владелец (проверено)";
                 case CZ -> "Majitel (ověřeno)";
@@ -3153,18 +3193,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
             };
         }
 
-        return source;
-    }
-
-    private String safeUrl(String url) {
-        if (url == null || url.isBlank()) {
-            return "https://t.me/zhytloCZ_bot";
-        }
-        String lower = url.toLowerCase();
-        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
-            return "https://t.me/evzen_cz";
-        }
-        return url;
+        return OwnerSignalDetector.visibleSource(source);
     }
 
     private void cleanupExpiredInteractionCaches() {
@@ -3197,10 +3226,10 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
 
         ListingCard card = ListingCard.format(l.title(), l.priceCzk(), l.locality(),
                 displaySource(l.source(), lang), formatTimeAgo(l.foundAt(), lang), "",
-                listingLabel(lang) + " " + (index + 1) + " / " + total, lang);
+                listingLabel(lang) + " " + (index + 1) + " / " + total, lang, l.ownerContact());
 
         String tokenValue = listingCacheService.put(l);
-        String link = safeUrl(l.link());
+        String link = l.link();
 
         if (hasUsablePhotoUrl(l.photoUrl())) {
             try {

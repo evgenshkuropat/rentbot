@@ -73,14 +73,8 @@ public class OwnerListingService {
     }
 
     private ListingDto toDto(OwnerListing listing) {
-        String description = listing.getDescription() == null || listing.getDescription().isBlank()
-                ? ""
-                : "\n" + listing.getDescription().trim();
-
-        String title = listing.getTitle() + description + "\nKontakt / Contact: " + listing.getContact();
-
         return new ListingDto(
-                title,
+                listing.getTitle(),
                 listing.getPriceCzk() == null ? 0 : listing.getPriceCzk(),
                 "owner:" + listing.getId(),
                 listing.getLayout(),
@@ -89,7 +83,8 @@ public class OwnerListingService {
                 "Owner",
                 LocalDateTime.ofInstant(
                         listing.getApprovedAt() == null ? Instant.now() : listing.getApprovedAt(),
-                        ZoneId.systemDefault())
+                        ZoneId.systemDefault()),
+                listing.getContact()
         );
     }
 }
