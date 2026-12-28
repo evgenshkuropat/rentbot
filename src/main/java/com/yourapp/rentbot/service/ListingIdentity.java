@@ -1,0 +1,76 @@
+package com.yourapp.rentbot.service;
+
+import com.yourapp.rentbot.service.dto.ListingDto;
+import java.math.BigDecimal;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/** Conservative matching within one collection. Missing evidence leaves the link independent. */
+final class ListingIdentity {
+    private ListingIdentity() {}
+
+    private static final Pattern HOUSE = Pattern.compile(
+            "^([a-z .'-]+?) (\\d+[a-z]?(?:/\\d+[a-z]?)?)$");
+    private static final Pattern AREA = Pattern.compile(
+            "(?<![\\d.,+])(\\d+(?:[.,]\\d+)?) *m[2²](?![\\p{L}\\p{N}])");
+    private static final Pattern LAYOUT = Pattern.compile("\\b[1-9]\\d? *\\+ *(?:kk|1)\\b");
+    private static final Pattern UNIT = Pattern.compile(
+            "\\b(?:byt(?:u)?|jednotka|jednotky) *(?:c\\.?|cislo|#) *\\d+[a-z0-9/-]*"
+            + "|\\b\\d+\\.? *(?:patr[oea]|podlazi|n\\.? *p\\.?)\\b|\\bprizemi\\b");
+
+    static String signature(ListingDto row) {
+        if (row.priceCzk() <= 0 || row.layout() == null || row.title() == null || row.locality() == null
+                || OwnerSignalDetector.isVerifiedOwnerListing(row)) return null;
+        String layout = fold(row.layout()).replace(" ", "");
+        if (!LAYOUT.matcher(layout).matches()) return null;
+        String address = addressKey(row.locality());
+        if (address == null) return null;
+
+        String title = fold(row.title());
+        var stated = LAYOUT.matcher(title);
+        while (stated.find()) {
+            if (!layout.equals(stated.group().replace(" ", ""))) return null;
+        }
+        var area = AREA.matcher(title);
+        if (!area.find()) return null;
+        BigDecimal size = new BigDecimal(area.group(1).replace(',', '.')).stripTrailingZeros();
+        if (size.signum() <= 0 || area.find()) return null;
+        // Keep explicit unit/floor information, including when only one advert provides it.
+        List<String> details = UNIT.matcher(title).results().map(match -> match.group()).toList();
+        return address + "|" + layout + "|" + size.toPlainString() + "|" + row.priceCzk() + "|" + details;
+    }
+
+    private static String addressKey(String locality) {
+        String address = fold(locality).replaceAll(" */ *", "/");
+        if (!address.contains(",")) return null;
+        String street = null;
+        List<String> places = new ArrayList<>();
+        boolean hasCity = false;
+        for (String part : address.split(" *, *", -1)) {
+            if (part.isBlank()) return null;
+            String city = part.replaceFirst("^\\d{3} *\\d{2} ", "").replaceFirst(" +\\d+\\b.*", "");
+            if (knownCity(city) || knownCity(city.replaceFirst(" *-.*", ""))) {
+                hasCity = true;
+            } else if (HOUSE.matcher(part).matches()) {
+                if (street != null) return null;
+                street = part;
+                continue;
+            }
+            places.add(part);
+        }
+        return hasCity && street != null ? street + "," + String.join(",", places) : null;
+    }
+
+    private static boolean knownCity(String city) {
+        return SrealityParser.getDistrictId(city.toUpperCase(Locale.ROOT).replace(' ', '_').replace('-', '_')) != null;
+    }
+
+    private static String fold(String value) {
+        return Normalizer.normalize(value, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").replaceAll("\\p{Cf}", "")
+                .toLowerCase(Locale.ROOT).replaceAll("[\\p{Z}\\s]+", " ").trim();
+    }
+}

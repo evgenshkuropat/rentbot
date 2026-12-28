@@ -262,6 +262,66 @@ class ParserServiceSourcesTest {
     }
 
     @Test
+    void mergesEquivalentCzechAddressesAcrossSourcesAndKeepsBestCard() {
+        var parser = service(false, false);
+        var first = identityRow("1", "Praha 1, Dlouhá 12 / 3", "2 + kk", "Byt 50,5 m²");
+        var second = new ListingDto("Pronájem 50.50 m2", 15000, "https://example.test/2",
+                "2+KK", "Dlouha 12/3,Praha 1", "photo", "Sreality", null);
+        assertThat(parser.dedupeBySignature(List.of(first, second))).containsExactly(second);
+        assertThat(parser.dedupeBySignature(List.of(second, first))).containsExactly(second);
+    }
+
+    @Test
+    void fourSitesShareOneFlatButVerifiedOwnerContactRemainsAvailable() throws Exception {
+        var filter = filter("PRAHA", "Praha");
+        var region = filter.getRegion();
+        var parser = service(true, false);
+        var cards = List.of("Sreality", "iDNES", "Bezrealitky", "Bazoš").stream()
+                .map(source -> new ListingDto("Pronájem 2+kk, 50 m²", 15000, "https://example.test/" + source,
+                        "2+kk", "Dlouhá 12, Praha", "", source, null)).toList();
+        var owner = new ListingDto("Byt 50 m2", 15000, "https://example.test/owner", "2+kk",
+                "Praha, Dlouha 12", "", "Owner", null, "contact");
+        when(sreality.fetchListings(eq("PRAHA"), any())).thenReturn(List.of(cards.get(0)));
+        when(idnes.fetchListings(region, null)).thenReturn(List.of(cards.get(1)));
+        when(bezrealitky.fetchListings(region)).thenReturn(List.of(cards.get(2)));
+        when(bazos.fetchForCache(region)).thenReturn(List.of(cards.get(3)));
+        when(owners.fetchApprovedListings(region)).thenReturn(List.of(owner));
+        assertThat(parser.fetchListingsForFilter(filter)).containsExactlyInAnyOrder(cards.get(2), owner);
+    }
+
+    @Test
+    void keepsDifferentFloorsUnitsAndPricesInTheSameBuilding() {
+        var parser = service(false, false);
+        String address = "Praha, Dlouhá 12";
+        var rows = List.of(
+                identityRow("1", address, "2+kk", "Byt 50 m², 2. patro"),
+                identityRow("2", address, "2+kk", "Byt 50 m², 3. patro"),
+                identityRow("3", address, "2+kk", "Byt č. 12, 50 m²"),
+                identityRow("4", address, "2+kk", "Byt č. 14, 50 m²"),
+                identityRow("5", address, "2+kk", "Byt 50 m²"),
+                new ListingDto("Byt 50 m²", 15500, "https://example.test/6", "2+kk", address, "", "iDNES", null));
+        assertThat(parser.dedupeBySignature(rows)).containsExactlyElementsOf(rows);
+    }
+
+    @Test
+    void uncertainEvidenceNeverCombinesDistinctLinks() {
+        var parser = service(false, false);
+        for (String[] sample : List.of(
+                new String[]{"Praha, Dlouhá 12", "ROOM", "Pokoj 15 m²"},
+                new String[]{"Praha, Dlouhá 12", "unknown", "Byt 50 m²"},
+                new String[]{"Praha, Dlouhá 12", "2+kk", "Byt 0 m²"},
+                new String[]{"Praha, Dlouhá 12", "2+kk", "Byt 50 m², terasa 10 m²"},
+                new String[]{"Praha, Dlouhá 12", "2+kk", "Byt 1+1 50 m²"},
+                new String[]{"Dlouhá 12,", "2+kk", "Byt 50 m²"},
+                new String[]{", Dlouhá 12", "2+kk", "Byt 50 m²"},
+                new String[]{"Praha 5, Smíchov", "2+kk", "Byt 50 m²"})) {
+            var first = identityRow("1", sample[0], sample[1], sample[2]);
+            var second = identityRow("2", sample[0], sample[1], sample[2]);
+            assertThat(parser.dedupeBySignature(List.of(first, second))).as(sample[2]).containsExactly(first, second);
+        }
+    }
+
+    @Test
     void signatureMergesOnlyMatchingCompleteEvidence() {
         ParserService parser = service(false, false);
         var first = identityRow("1", "Praha, Dlouha 12/3", "2+kk", "Byt 50 m2");

@@ -481,38 +481,11 @@ public class ParserService {
         Map<String, ListingDto> unique = new LinkedHashMap<>();
         for (ListingDto dto : input) {
             if (dto == null) continue;
-            String signature = conservativeSignature(dto);
+            String signature = ListingIdentity.signature(dto);
             String key = signature == null ? "LINK:" + dto.link() : "FLAT:" + signature;
             unique.merge(key, dto, this::pickBetterListing);
         }
         return new ArrayList<>(unique.values());
-    }
-
-    private String conservativeSignature(ListingDto dto) {
-        if (dto.locality() == null || dto.priceCzk() <= 0) return null;
-        String layout = normalizeLayout(dto.layout());
-        if (layout == null) return null;
-        String address = java.text.Normalizer.normalize(dto.locality(), java.text.Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "").replaceAll("\\p{Cf}", "")
-                .toLowerCase(java.util.Locale.ROOT).replaceAll("[\\p{Z}\\s]+", " ").trim();
-        // Require a street AND house number, plus a separate city/address component.
-        // City-only, street-only and unknown-layout ads retain their own URLs.
-        String[] parts = address.split(",");
-        if (parts.length < 2) return null;
-        boolean numberedStreet = false;
-        for (String part : parts) {
-            var house = java.util.regex.Pattern.compile("^([\\p{L} .'-]+?)\\s+(\\d+[a-z]?(?:/\\d+[a-z]?)?)$").matcher(part.trim());
-            if (!house.matches()) continue;
-            String name = house.group(1).trim();
-            if (SrealityParser.getDistrictId(name.toUpperCase(java.util.Locale.ROOT).replace(' ', '_')) != null) continue;
-            numberedStreet = true;
-        }
-        if (!numberedStreet) return null;
-        var area = java.util.regex.Pattern.compile("(?i)(\\d+(?:[.,]\\d+)?)\\s*m(?:2|²)\\b")
-                .matcher(dto.title() == null ? "" : dto.title());
-        if (!area.find()) return null;
-        String size = new java.math.BigDecimal(area.group(1).replace(',', '.')).stripTrailingZeros().toPlainString();
-        return address + "|" + layout + "|" + size + "|" + dto.priceCzk();
     }
 
     private boolean matchesRegionGroup(String locality, String groupCode) {
