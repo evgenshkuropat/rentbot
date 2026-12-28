@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** Conservative matching within one collection. Missing evidence leaves the link independent. */
+/** Conservative matching across sources and delivery history. Missing evidence leaves the link independent. */
 final class ListingIdentity {
     private ListingIdentity() {}
 
@@ -20,6 +20,18 @@ final class ListingIdentity {
     private static final Pattern UNIT = Pattern.compile(
             "\\b(?:byt(?:u)?|jednotka|jednotky) *(?:c\\.?|cislo|#) *\\d+[a-z0-9/-]*"
             + "|\\b\\d+\\.? *(?:patr[oea]|podlazi|n\\.? *p\\.?)\\b|\\bprizemi\\b");
+
+    static String fingerprint(ListingDto row) {
+        String signature = signature(row);
+        if (signature == null) return null;
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            return java.util.HexFormat.of().formatHex(digest.digest(
+                    ("v1|" + signature).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     static String signature(ListingDto row) {
         if (row.priceCzk() <= 0 || row.layout() == null || row.title() == null || row.locality() == null

@@ -240,7 +240,7 @@ public class SchedulerService {
                     boolean knownSent = sentLinks.contains(listing.link());
                     if (knownSent) historyChecksSaved++;
                     if (sentForUser >= notificationLimit) {
-                        if (!knownSent && !notificationService.wasAlreadySent(userId, listing.link())) {
+                        if (!knownSent && !notificationService.wasAlreadySent(userId, listing)) {
                             totalSkippedByLimit++;
                             hasNewListingsBeyondFreeLimit = true;
                         } else {

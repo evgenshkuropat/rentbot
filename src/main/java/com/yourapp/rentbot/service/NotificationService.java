@@ -16,6 +16,9 @@ import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
 
 @Service
 public class NotificationService {
@@ -31,6 +34,17 @@ public class NotificationService {
     private static final long FAILED_PHOTO_TTL_MS = 30 * 60 * 1000L;
     private final java.util.concurrent.ConcurrentHashMap<String, Long> failedPhotoUrls = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.function.LongSupplier clock;
+    @org.springframework.beans.factory.annotation.Value("${rentbot.sent-log.repost-days:7}")
+    private int repostDays = 7;
+
+    // Regional rows are shared across users. Cache only the derived identity, never user history.
+    private final Map<ListingDto, Optional<String>> identities = Collections.synchronizedMap(new WeakHashMap<>());
+
+    private String fingerprint(ListingDto listing) {
+        if (repostDays <= 0) return null;
+        return identities.computeIfAbsent(listing, row -> Optional.ofNullable(ListingIdentity.fingerprint(row)))
+                .orElse(null);
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public NotificationService(TelegramClient telegramClient,
@@ -74,7 +88,7 @@ public class NotificationService {
             return DeliveryOutcome.INVALID_LINK;
         }
 
-        if (sentLogRepo.existsByTelegramUserIdAndListingKey(chatId, key)) {
+        if (wasAlreadySent(chatId, listing)) {
             return DeliveryOutcome.ALREADY_SENT;
         }
 
@@ -128,7 +142,7 @@ public class NotificationService {
                 sendTextFallback(chatId, card, token, link, lang);
             }
             // A persistence error after Telegram accepted the message must never trigger text fallback.
-            saveSent(chatId, key);
+            saveSent(chatId, listing);
             return DeliveryOutcome.SENT;
 
         } catch (TelegramApiException e) {
@@ -152,15 +166,34 @@ public class NotificationService {
         return realFreeParser.availabilityFor(listing) == RealFreeParser.Availability.ACTIVE;
     }
 
-    public java.util.Set<String> alreadySentLinks(Long userId, java.util.List<ListingDto> listings) {
-        var links = listings.stream().map(ListingDto::link).filter(java.util.Objects::nonNull)
-                .filter(link -> !link.isBlank()).distinct().toList();
-        return links.isEmpty() ? java.util.Set.of() : sentLogRepo.findSentKeys(userId, links);
+    public Set<String> alreadySentLinks(Long userId, List<ListingDto> listings) {
+        Set<String> links = new HashSet<>();
+        Map<String, Set<String>> linksByFlat = new HashMap<>();
+        for (ListingDto row : listings) {
+            if (row.link() == null || row.link().isBlank()) continue;
+            links.add(row.link());
+            String flat = fingerprint(row);
+            if (flat != null) linksByFlat.computeIfAbsent(flat, ignored -> new HashSet<>()).add(row.link());
+        }
+        if (links.isEmpty()) return Set.of();
+        if (linksByFlat.isEmpty()) return sentLogRepo.findSentKeys(userId, links);
+
+        Instant since = Instant.ofEpochMilli(clock.getAsLong()).minus(repostDays, ChronoUnit.DAYS);
+        Set<String> sent = new HashSet<>();
+        for (var entry : sentLogRepo.findDeliveryHistory(userId, links, linksByFlat.keySet(), since)) {
+            if (links.contains(entry.listingKey())) sent.add(entry.listingKey());
+            // An exact link may match even outside the repost window.
+            if (!entry.sentAt().isBefore(since)) {
+                sent.addAll(linksByFlat.getOrDefault(entry.flatFingerprint(), Set.of()));
+            }
+        }
+        return sent;
     }
 
-    public boolean wasAlreadySent(Long userId, String listingLink) {
-        return userId == null || listingLink == null || listingLink.isBlank()
-                || sentLogRepo.existsByTelegramUserIdAndListingKey(userId, listingLink);
+    public boolean wasAlreadySent(Long userId, ListingDto row) {
+        if (userId == null || row.link() == null || row.link().isBlank()) return true;
+        if (fingerprint(row) == null) return sentLogRepo.existsByTelegramUserIdAndListingKey(userId, row.link());
+        return alreadySentLinks(userId, List.of(row)).contains(row.link());
     }
 
     public boolean sendPremiumOffer(UserFilter user, String text, Language language) {
@@ -261,10 +294,12 @@ public class NotificationService {
                 || lower.contains("chat not found");
     }
 
-    private void saveSent(Long telegramUserId, String key) {
+    private void saveSent(Long telegramUserId, ListingDto listing) {
         SentLog log = new SentLog();
         log.setTelegramUserId(telegramUserId);
-        log.setListingKey(key);
+        log.setListingKey(listing.link());
+        log.setFlatFingerprint(fingerprint(listing));
+        log.setSentAt(Instant.ofEpochMilli(clock.getAsLong()));
         sentLogRepo.save(log);
     }
 

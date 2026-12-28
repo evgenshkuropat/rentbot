@@ -8,7 +8,8 @@ import java.time.Instant;
         name = "sent_log",
         indexes = {
                 @Index(name = "idx_sent_log_sent_at", columnList = "sent_at"),
-                @Index(name = "idx_sent_log_user_sent_at", columnList = "telegram_user_id, sent_at")
+                @Index(name = "idx_sent_log_user_sent_at", columnList = "telegram_user_id, sent_at"),
+                @Index(name = "idx_sent_log_user_flat_time", columnList = "telegram_user_id, flat_fingerprint, sent_at")
         },
         uniqueConstraints = @UniqueConstraint(
                 name = "uk_sent_user_listing",
@@ -27,6 +28,12 @@ public class SentLog {
     // уникальный ключ объявления (пока строка; позже будет URL/ID)
     @Column(name="listing_key", nullable = false, length = 512)
     private String listingKey;
+
+    @Column(name="flat_fingerprint", length=64)
+    private String flatFingerprint;
+
+    public String getFlatFingerprint() { return flatFingerprint; }
+    public void setFlatFingerprint(String flatFingerprint) { this.flatFingerprint = flatFingerprint; }
 
     @Column(name="sent_at", nullable = false)
     private Instant sentAt = Instant.now();

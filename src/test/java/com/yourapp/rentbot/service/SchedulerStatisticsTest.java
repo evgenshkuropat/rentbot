@@ -94,7 +94,7 @@ class SchedulerStatisticsTest {
         scheduler.tick();
         verify(notifications).sendWithOutcome(user, fresh, true);
         verify(notifications, never()).sendWithOutcome(user, oldOwner, true);
-        verify(notifications, never()).wasAlreadySent(anyLong(), anyString());
+        verify(notifications, never()).wasAlreadySent(anyLong(), any());
         assertThat(scheduler.getLastRunStats().totalSendAttempts()).isEqualTo(1);
         assertThat(scheduler.getLastRunStats().totalSkippedByLimit()).isZero();
     }
