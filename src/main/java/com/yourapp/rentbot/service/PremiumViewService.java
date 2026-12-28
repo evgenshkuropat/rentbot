@@ -24,13 +24,44 @@ public class PremiumViewService {
         };
     }
 
-    public String paymentIntro(Language lang) {
+    public static final int STARS = 350;
+
+    public String invoiceDescription(Language lang) {
         return switch (lang) {
-            case RU -> "⭐ PREMIUM — 99 Kč / месяц\n\n💎 Экономьте своё время и деньги\n\n✅ Два поиска одновременно — по разным городам, ценам или условиям.\n⚡ Приоритетная обработка — новые подходящие объявления приходят раньше.\n🏠 Больше вариантов — до 10 новых объявлений за один цикл поиска.\n🔑 Меньше посредников — объявления с доступными признаками собственника отправляются первыми.\n\nВыберите удобный способ оплаты. Доступ активируется на 30 дней после проверки оплаты.";
-            case CZ -> "⭐ PREMIUM — 99 Kč / měsíc\n\n💎 Šetřete čas i peníze\n\n✅ Dvě hledání současně — pro různá města, rozpočty nebo podmínky.\n⚡ Prioritní zpracování — nové vhodné nabídky dostanete dříve.\n🏠 Více možností — až 10 nových nabídek během jednoho cyklu hledání.\n🔑 Méně zprostředkovatelů — nabídky s dostupnými znaky přímého majitele posílám jako první.\n\nVyberte si způsob platby. Přístup aktivuji na 30 dní po ověření platby.";
-            case EN -> "⭐ PREMIUM — 99 Kč / month\n\n💎 Save time and money\n\n✅ Two searches at once — for different cities, budgets, or requirements.\n⚡ Priority processing — receive matching new listings earlier.\n🏠 More opportunities — up to 10 new listings in one search cycle.\n🔑 Fewer agents — listings with available owner signals are sent first.\n\nChoose a payment method. Access is activated for 30 days after payment is verified.";
-            default -> "⭐ PREMIUM — 99 Kč / місяць\n\n💎 Заощаджуйте свій час і гроші\n\n✅ Два пошуки одночасно — за різними містами, цінами або умовами.\n⚡ Пріоритетна обробка — нові відповідні оголошення надходитимуть раніше.\n🏠 Більше варіантів — до 10 нових оголошень за один цикл пошуку.\n🔑 Менше посередників — оголошення з доступними ознаками власника надсилатимуться першими.\n\nОберіть зручний спосіб оплати. Доступ активується на 30 днів після перевірки оплати.";
+            case RU -> "30 дней Premium. Два поиска, приоритетная обработка и до 10 уведомлений за цикл. Разовая оплата без автопродления.";
+            case UA -> "30 днів Premium. Два пошуки, пріоритетна обробка й до 10 сповіщень за цикл. Разова оплата без автоподовження.";
+            case CZ -> "Premium na 30 dní. Dvě hledání, přednostní zpracování a až 10 upozornění za cyklus. Jednorázová platba bez automatického prodloužení.";
+            case EN -> "30 days of Premium. Two searches, priority processing and up to 10 alerts per cycle. One-time payment, no auto-renewal.";
         };
+    }
+
+    public String paymentIntro(Language lang) {
+        String terms = switch (lang) {
+            case RU -> "После оплаты добавим 30 дней к текущему сроку или активируем Premium сразу. Нажимая кнопку, вы принимаете условия /terms.";
+            case UA -> "Після оплати додамо 30 днів до чинного терміну або активуємо Premium одразу. Натискаючи кнопку, ви приймаєте умови /terms.";
+            case CZ -> "Po zaplacení přidáme 30 dní ke stávajícímu období nebo Premium ihned aktivujeme. Stisknutím tlačítka souhlasíte s podmínkami /terms.";
+            case EN -> "Payment adds 30 days to your current plan or activates Premium immediately. By pressing the button you agree to /terms.";
+        };
+        return "💎 Zhytlo CZ Premium · " + STARS + " ⭐\n\n" + invoiceDescription(lang) + "\n\n" + terms + "\n/paysupport";
+    }
+
+    public String paymentSupport(Language lang) {
+        return switch (lang) {
+            case RU -> "По вопросам оплаты и возврата напишите @evzen_cz. Укажите дату и номер операции из квитанции Telegram. Не отправляйте пароли или данные карты.";
+            case UA -> "Щодо оплати й повернення коштів пишіть @evzen_cz. Укажіть дату й номер операції з квитанції Telegram. Не надсилайте паролі чи дані картки.";
+            case CZ -> "Platby a vrácení peněz řeší @evzen_cz. Uveďte datum a číslo transakce z potvrzení Telegramu. Neposílejte hesla ani údaje o kartě.";
+            case EN -> "For payment or refund requests contact @evzen_cz with the date and transaction ID from your Telegram receipt. Never send passwords or card details.";
+        };
+    }
+
+    public String terms(Language lang) {
+        String note = switch (lang) {
+            case RU -> "Количество совпадений зависит от доступных объявлений. Наличие квартиры не гарантируется. Если Premium уже активен, срок продлевается с даты окончания.";
+            case UA -> "Кількість збігів залежить від доступних оголошень. Наявність квартири не гарантована. Чинний Premium продовжується від дати завершення.";
+            case CZ -> "Počet shod závisí na dostupných nabídkách. Nalezení bytu není zaručeno. Aktivní Premium se prodlouží od data vypršení.";
+            case EN -> "Matches depend on available listings. Finding a home is not guaranteed. Active plans extend from their expiry date.";
+        };
+        return "Zhytlo CZ · " + STARS + " Telegram Stars\n" + invoiceDescription(lang) + "\n" + note + "\n\n" + paymentSupport(lang);
     }
 
     public String secondSearchHint(Language lang) {
@@ -60,38 +91,6 @@ public class PremiumViewService {
         };
     }
 
-    public String paymentInstructions(Language lang, String method) {
-        String details = "CESKA_SPORITELNA".equals(method) ? switch (lang) {
-            case RU -> "Переведите 99 Kč на счёт Česká spořitelna:";
-            case CZ -> "Pošlete 99 Kč na účet České spořitelny:";
-            case EN -> "Transfer 99 Kč to the Česká spořitelna account:";
-            default -> "Перекажіть 99 Kč на рахунок Česká spořitelna:";
-        } + "\n6096691033/0800"
-                : "RAIFFEISEN".equals(method) ? switch (lang) {
-            case RU -> "Откройте банковское приложение и переведите 99 Kč на счёт:\n972026002/5500";
-            case CZ -> "Otevřete bankovní aplikaci a pošlete 99 Kč na účet:\n972026002/5500";
-            case EN -> "Open your banking app and transfer 99 Kč to:\n972026002/5500";
-            default -> "Відкрийте банківський застосунок і переказуйте 99 Kč на рахунок:\n972026002/5500";
-        } : switch (lang) {
-            case RU -> "Нажмите «Оплатить» ниже и укажите сумму 99 Kč.";
-            case CZ -> "Klikněte níže na „Zaplatit“ a zadejte částku 99 Kč.";
-            case EN -> "Tap “Pay” below and enter 99 Kč.";
-            default -> "Натисніть «Оплатити» нижче та вкажіть суму 99 Kč.";
-        };
-        return switch (lang) {
-            case RU -> "💎 Premium на 30 дней — 99 Kč\n\n1️⃣ " + details + "\n\n2️⃣ Сразу после оплаты нажмите кнопку «Я оплатил».\n\nЯ проверю перевод и активирую Premium на 30 дней.";
-            case CZ -> "💎 Premium na 30 dní — 99 Kč\n\n1️⃣ " + details + "\n\n2️⃣ Hned po zaplacení klikněte na tlačítko „Zaplatil/a jsem“.\n\nPlatbu zkontroluji a aktivuji Premium na 30 dní.";
-            case EN -> "💎 Premium for 30 days — 99 Kč\n\n1️⃣ " + details + "\n\n2️⃣ Right after paying, press “I paid”.\n\nI will verify the payment and activate Premium for 30 days.";
-            default -> "💎 Premium на 30 днів — 99 Kč\n\n1️⃣ " + details + "\n\n2️⃣ Одразу після оплати натисніть кнопку «Я сплатив/ла».\n\nЯ перевірю переказ і активую Premium на 30 днів.";
-        };
-    }
-
-    public String submitted(Language lang) { return switch (lang) {
-        case RU -> "✅ Готово, заявка у меня. Я проверю оплату и активирую Premium на 30 дней.";
-        case CZ -> "✅ Hotovo, žádost už mám. Platbu zkontroluji a aktivuji Premium na 30 dní.";
-        case EN -> "✅ Done, I have your request. I will verify the payment and activate Premium for 30 days.";
-        default -> "✅ Готово, заявка вже в мене. Я перевірю оплату й активую Premium на 30 днів.";
-    }; }
     public String rejected(Language lang) { return switch (lang) {
         case RU -> "Не удалось подтвердить оплату Premium. Проверьте перевод или напишите в поддержку — поможем разобраться.";
         case CZ -> "Platbu Premium se nepodařilo potvrdit. Zkontrolujte prosím převod nebo napište podpoře — pomůžeme to vyřešit.";
@@ -117,8 +116,6 @@ public class PremiumViewService {
         case RU -> "Второй Premium-поиск ещё не настроен."; case CZ -> "Druhé Premium hledání ještě není nastaveno.";
         case EN -> "Your second Premium search is not set up yet."; default -> "Другий Premium-пошук ще не налаштований.";
     }; }
-    public boolean isPaymentMethod(String method) { return "CESKA_SPORITELNA".equals(method) || "RAIFFEISEN".equals(method) || "PRIVATBANK".equals(method) || "PAYPAL".equals(method) || "REVOLUT".equals(method); }
     public String paymentMethodTitle(String method) { return switch (method) { case "CESKA_SPORITELNA" -> "Česká spořitelna"; case "RAIFFEISEN" -> "Raiffeisenbank"; case "PRIVATBANK" -> "PrivatBank"; case "PAYPAL" -> "PayPal"; case "REVOLUT" -> "Revolut"; default -> method; }; }
-    public String paymentUrl(String method) { return switch (method) { case "PRIVATBANK" -> "https://www.privat24.ua/send/47m35"; case "PAYPAL" -> "https://www.paypal.me/YEVHENSHKUROPAT"; case "REVOLUT" -> "https://revolut.me/evzen13"; default -> null; }; }
     private String formatInstant(Instant value) { return value == null ? "—" : DATE_FORMAT.format(value); }
 }

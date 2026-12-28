@@ -399,45 +399,14 @@ public class Keyboards {
     }
 
     public static InlineKeyboardMarkup premiumPaymentMethodsKeyboard(Language lang) {
-        return InlineKeyboardMarkup.builder().keyboard(List.of(
-                new InlineKeyboardRow(button("💳 Raiffeisenbank", "PREMIUM:METHOD:RAIFFEISEN")),
-                new InlineKeyboardRow(button("Česká spořitelna", "PREMIUM:METHOD:CESKA_SPORITELNA")),
-                new InlineKeyboardRow(button("PrivatBank", "PREMIUM:METHOD:PRIVATBANK")),
-                new InlineKeyboardRow(button("PayPal", "PREMIUM:METHOD:PAYPAL")),
-                new InlineKeyboardRow(button("Revolut", "PREMIUM:METHOD:REVOLUT"))
-        )).build();
-    }
-
-    public static InlineKeyboardMarkup premiumPaymentConfirmationKeyboard(String method, String url, Language lang) {
-        List<InlineKeyboardRow> rows = new ArrayList<>();
-        if (url != null && !url.isBlank()) {
-            rows.add(new InlineKeyboardRow(InlineKeyboardButton.builder()
-                    .text(switch (lang) {
-                        case RU -> "💳 Оплатить через " + method;
-                        case CZ -> "💳 Zaplatit přes " + method;
-                        case EN -> "💳 Pay with " + method;
-                        default -> "💳 Оплатити через " + method;
-                    })
-                    .url(url)
-                    .build()));
-        }
-        rows.add(new InlineKeyboardRow(button(switch (lang) {
-            case RU -> "✅ Я оплатил — активировать Premium";
-            case CZ -> "✅ Zaplatil/a jsem — aktivovat Premium";
-            case EN -> "✅ I paid — activate Premium";
-            default -> "✅ Я сплатив/ла — активувати Premium";
-        }, "PREMIUM:PAID:" + (switch (method) {
-            case "Česká spořitelna" -> "CESKA_SPORITELNA";
-            case "Raiffeisenbank" -> "RAIFFEISEN";
-            default -> method.toUpperCase(java.util.Locale.ROOT);
-        }))));
-        rows.add(new InlineKeyboardRow(button(switch (lang) {
-            case RU -> "⬅️ Выбрать другой способ";
-            case CZ -> "⬅️ Vybrat jiný způsob";
-            case EN -> "⬅️ Choose another method";
-            default -> "⬅️ Обрати інший спосіб";
-        }, "PREMIUM:PAY")));
-        return InlineKeyboardMarkup.builder().keyboard(rows).build();
+        String pay = switch (lang) {
+            case RU -> "Оплатить";
+            case UA -> "Сплатити";
+            case CZ -> "Zaplatit";
+            case EN -> "Pay";
+        };
+        return InlineKeyboardMarkup.builder().keyboard(List.of(new InlineKeyboardRow(
+                button(pay + " " + com.yourapp.rentbot.service.PremiumViewService.STARS + " ⭐", "PREMIUM:STARS")))).build();
     }
 
     public static InlineKeyboardMarkup premiumPaymentAdminKeyboard(long requestId) {

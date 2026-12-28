@@ -59,7 +59,7 @@ class PremiumNavigationTest {
         verify(feedback, times(1)).create(42L);
     }
 
-    @Test void oldRaiffeisenPaidButtonStillSubmitsRecognizedMethod() throws Exception {
+    @Test void oldTransferButtonRoutesToSupportWithoutCreatingNewRequest() throws Exception {
         var bot = mock(RentBot.class, CALLS_REAL_METHODS);
         var client = mock(TelegramClient.class);
         var metrics = mock(PremiumMetricsService.class);
@@ -68,9 +68,6 @@ class PremiumNavigationTest {
         var user = new UserFilter(); user.setTelegramUserId(42L); user.setLanguage(Language.RU);
         when(repo.findFullById(42L)).thenReturn(Optional.of(user));
         when(repo.findById(42L)).thenReturn(Optional.of(user));
-        var request = new com.yourapp.rentbot.domain.PremiumPaymentRequest();
-        ReflectionTestUtils.setField(request, "id", 5L);
-        when(payments.submit(42L, "RAIFFEISEN")).thenReturn(request);
         ReflectionTestUtils.setField(bot, "telegramClient", client);
         ReflectionTestUtils.setField(bot, "premiumMetricsService", metrics);
         ReflectionTestUtils.setField(bot, "premiumPaymentService", payments);
@@ -85,8 +82,10 @@ class PremiumNavigationTest {
         when(callback.getData()).thenReturn("PREMIUM:PAID:RAIFFEISENBANK");
         var update = new Update(); update.setCallbackQuery(callback);
         ReflectionTestUtils.invokeMethod(bot, "onCallback", update);
-        verify(payments).submit(42L, "RAIFFEISEN");
-        verify(metrics).record(42L, PremiumEvent.Type.REQUEST_SUBMITTED);
+        verifyNoInteractions(payments, metrics);
+        var sent = org.mockito.ArgumentCaptor.forClass(SendMessage.class);
+        verify(client).execute(sent.capture());
+        assertThat(sent.getValue().getText()).contains("@evzen_cz").doesNotContain("Kč");
     }
 
     @Test void freeSearchKeyboardRetainsActionsAndExplainsSecondSearchInEveryLanguage() {

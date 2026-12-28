@@ -33,6 +33,10 @@ public interface UserFilterRepo extends JpaRepository<UserFilter, Long> {
     """)
     Optional<UserFilter> findFullById(@Param("id") Long id);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from UserFilter u where u.telegramUserId = :id")
+    Optional<UserFilter> lockForPayment(@Param("id") Long id);
+
     long countByActiveTrue();
 
     long countByLanguage(Language language);

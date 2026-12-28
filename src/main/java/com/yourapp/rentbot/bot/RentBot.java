@@ -30,6 +30,9 @@ import com.yourapp.rentbot.service.OwnerListingModerationService;
 import com.yourapp.rentbot.service.ParserService;
 import com.yourapp.rentbot.service.PremiumService;
 import com.yourapp.rentbot.service.PremiumPaymentService;
+import com.yourapp.rentbot.service.StarPaymentService;
+import org.telegram.telegrambots.meta.api.methods.AnswerPreCheckoutQuery;
+import org.telegram.telegrambots.meta.api.objects.payments.PreCheckoutQuery;
 import com.yourapp.rentbot.service.PremiumMetricsService;
 import com.yourapp.rentbot.service.PremiumOfferService;
 import com.yourapp.rentbot.service.PremiumViewService;
@@ -97,6 +100,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private final MessageService messageService;
     private final SupportMetricsService supportMetricsService;
     private final PremiumService premiumService;
+    private final StarPaymentService starPayments;
     private final PremiumPaymentService premiumPaymentService;
     private final PremiumMetricsService premiumMetricsService;
     private final com.yourapp.rentbot.service.SearchStopFeedbackService searchStopFeedbackService;
@@ -157,6 +161,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             MessageService messageService,
             SupportMetricsService supportMetricsService,
             PremiumService premiumService,
+            StarPaymentService starPayments,
             PremiumPaymentService premiumPaymentService,
             PremiumMetricsService premiumMetricsService,
             com.yourapp.rentbot.service.SearchStopFeedbackService searchStopFeedbackService,
@@ -194,6 +199,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         this.messageService = messageService;
         this.supportMetricsService = supportMetricsService;
         this.premiumService = premiumService;
+        this.starPayments = starPayments;
         this.premiumPaymentService = premiumPaymentService;
         this.premiumMetricsService = premiumMetricsService;
         this.searchStopFeedbackService = searchStopFeedbackService;
@@ -384,10 +390,65 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
     }
 
+    // Pre-checkout has a 10-second deadline. Do not queue it behind manual property searches.
+    @Override
+    public void consume(List<Update> updates) {
+        for (Update update : updates) {
+            if (update.hasPreCheckoutQuery()) consume(update);
+            else LongPollingSingleThreadUpdateConsumer.super.consume(List.of(update));
+        }
+    }
+
+    private void answerCheckout(PreCheckoutQuery query) throws TelegramApiException {
+        boolean ok = false;
+        try {
+            ok = starPayments.accepts(query);
+        } catch (RuntimeException e) {
+            log.error("Stars checkout validation failed", e);
+        }
+        var answer = AnswerPreCheckoutQuery.builder().preCheckoutQueryId(query.getId()).ok(ok);
+        if (!ok) {
+            String language = query.getFrom() == null ? null : query.getFrom().getLanguageCode();
+            answer.errorMessage(switch (language == null ? "" : language) {
+                case "uk" -> "Не вдалося перевірити рахунок. Відкрийте Premium ще раз.";
+                case "ru" -> "Не удалось проверить счёт. Откройте Premium ещё раз.";
+                case "cs" -> "Fakturu nelze ověřit. Otevřete Premium znovu.";
+                default -> "Unable to validate this invoice. Open Premium again.";
+            });
+        }
+        telegramClient.execute(answer.build());
+    }
+
+    private void completeStarPayment(Update update) throws TelegramApiException {
+        var message = update.getMessage();
+        var payment = message.getSuccessfulPayment();
+        long userId = message.getFrom().getId();
+        try {
+            if (message.getChatId() != userId) throw new IllegalArgumentException("Expected private payment");
+            if (!starPayments.settle(userId, payment)) return;
+        } catch (RuntimeException e) {
+            log.error("Stars payment needs reconciliation user={} invoice={}", userId, payment.getInvoicePayload(), e);
+            try {
+                send(adminId, "⚠️ Потрібна перевірка оплати Stars\nID " + userId
+                        + "\nInvoice " + payment.getInvoicePayload() + "\nCharge " + payment.getTelegramPaymentChargeId(), null);
+            } finally {
+                send(userId, "/paysupport · @evzen_cz\n" + payment.getTelegramPaymentChargeId(), null);
+            }
+            return;
+        }
+        premiumMetricsService.record(userId, PremiumEvent.Type.APPROVED);
+        Language language = getUserLanguage(userId);
+        send(userId, premiumViewService.activated(language), Keyboards.premiumActiveKeyboard(language));
+    }
+
     @Override
     public void consume(Update update) {
         try {
-            if (update.hasMessage() && update.getMessage().hasText()) {
+            if (update.hasPreCheckoutQuery()) {
+                answerCheckout(update.getPreCheckoutQuery());
+            } else if (update.hasMessage() && update.getMessage().hasSuccessfulPayment()) {
+                completeStarPayment(update);
+            } else if (update.hasMessage() && update.getMessage().hasText()) {
                 onText(update);
             } else if (update.hasMessage() && update.getMessage().hasPhoto()) {
                 onPhoto(update);
@@ -404,6 +465,16 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         long userId = update.getMessage().getFrom().getId();
         String text = update.getMessage().getText().trim();
         Language lang = getUserLanguage(userId);
+
+        if (text.equalsIgnoreCase("/paysupport") || text.equalsIgnoreCase("/terms")) {
+            send(chatId, text.equalsIgnoreCase("/terms") ? premiumViewService.terms(lang)
+                    : premiumViewService.paymentSupport(lang), null);
+            return;
+        }
+        if (text.equalsIgnoreCase("/start premium")) {
+            showPremium(chatId, userId, flowService.getOrCreate(userId), lang);
+            return;
+        }
 
         if (text.equals(Keyboards.moreMenuLabel(lang))) {
             showMoreMenu(chatId, lang);
@@ -567,7 +638,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 💎 Premium за 30 днів:
 Відкрили: %d · Контекстна пропозиція: %d / натиснули: %d
 Другий пошук — надіслано екран: %d (%d користувачів) · натиснули: %d (%d користувачів)
-Обрали оплату: %d · Подали заявку: %d
+Обрали оплату: %d · Ручні заявки: %d
 Підтверджено: %d · Відхилено: %d
 Активний зараз: %d · Закінчується за 7 днів: %d · Другий пошук налаштовано: %d
 
@@ -1378,29 +1449,25 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
-        if (data.startsWith("PREMIUM:METHOD:")) {
-            String method = data.substring("PREMIUM:METHOD:".length());
-            if (!premiumViewService.isPaymentMethod(method)) return;
+        if (data.equals("PREMIUM:STARS")) {
+            if (chatId != userId) return;
+            try {
+                telegramClient.execute(starPayments.issue(userId, lang));
+            } catch (TelegramApiException | RuntimeException e) {
+                log.warn("Stars invoice send failed user={}", userId, e);
+                send(chatId, premiumViewService.paymentSupport(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
+                return;
+            }
             premiumMetricsService.record(userId, PremiumEvent.Type.PAYMENT_METHOD_SELECTED);
-            send(chatId, premiumViewService.paymentInstructions(lang, method),
-                    Keyboards.premiumPaymentConfirmationKeyboard(premiumViewService.paymentMethodTitle(method), premiumViewService.paymentUrl(method), lang));
             return;
         }
 
+        if (data.startsWith("PREMIUM:METHOD:")) {
+            send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
+            return;
+        }
         if (data.startsWith("PREMIUM:PAID:")) {
-            String method = data.substring("PREMIUM:PAID:".length());
-            if ("RAIFFEISENBANK".equals(method)) method = "RAIFFEISEN";
-            if (!premiumViewService.isPaymentMethod(method)) return;
-            String username = update.getCallbackQuery().getFrom().getUserName();
-            String requester = username == null || username.isBlank() ? String.valueOf(userId) : "@" + username + " / " + userId;
-            var paymentRequest = premiumPaymentService.submit(userId, method);
-            premiumMetricsService.record(userId, PremiumEvent.Type.REQUEST_SUBMITTED);
-            send(adminId,
-                    "💎 Заявка на активацію платного Premium\nКористувач: " + requester
-                            + "\nСпосіб: " + premiumViewService.paymentMethodTitle(method)
-                            + "\nСума: 99 Kč / 30 днів\n\nПеревір оплату та активуй доступ.",
-                    Keyboards.premiumPaymentAdminKeyboard(paymentRequest.getId()));
-            send(chatId, premiumViewService.submitted(lang), Keyboards.persistentNavKeyboard(lang));
+            send(chatId, premiumViewService.paymentSupport(lang), null);
             return;
         }
 
@@ -2491,6 +2558,10 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 .append(request.getTelegramUserId()).append(" · ")
                 .append(premiumViewService.paymentMethodTitle(request.getPaymentMethod())).append(" · ")
                 .append(formatInstant(request.getCreatedAt())));
+        text.append("\n\n⭐ Telegram Stars");
+        starPayments.recent().forEach(order -> text.append("\n")
+                .append(order.getTelegramUserId()).append(" · ").append(order.getStars()).append(" ⭐ · ")
+                .append(formatInstant(order.getPaidAt())).append(" · ").append(order.getPayload()));
         return text.toString();
     }
 
