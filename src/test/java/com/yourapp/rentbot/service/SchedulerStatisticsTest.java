@@ -90,11 +90,35 @@ class SchedulerStatisticsTest {
         when(notifications.alreadySentLinks(1L, rows)).thenReturn(sent);
         when(parsers.filterForScheduler(rows, user, sent)).thenReturn(result(rows));
         when(notifications.sendWithOutcome(user, fresh, true)).thenReturn(NotificationService.DeliveryOutcome.SENT);
-        when(notifications.sendWithOutcome(user, oldOwner, true)).thenReturn(NotificationService.DeliveryOutcome.ALREADY_SENT);
-        scheduler().tick();
-        var order = inOrder(notifications);
-        order.verify(notifications).sendWithOutcome(user, fresh, true);
-        order.verify(notifications).sendWithOutcome(user, oldOwner, true);
+        var scheduler = new SchedulerService(users, parsers, notifications, premium, offers, 1, 1);
+        scheduler.tick();
+        verify(notifications).sendWithOutcome(user, fresh, true);
+        verify(notifications, never()).sendWithOutcome(user, oldOwner, true);
+        verify(notifications, never()).wasAlreadySent(anyLong(), anyString());
+        assertThat(scheduler.getLastRunStats().totalSendAttempts()).isEqualTo(1);
+        assertThat(scheduler.getLastRunStats().totalSkippedByLimit()).isZero();
+    }
+
+    @Test
+    void batchHistorySkipsOnlyKnownLinksForTheCurrentUser() throws Exception {
+        var first = user(1);
+        var second = user(2);
+        var listing = ListingSourceCountsTest.row("Sreality");
+        var rows = List.of(listing);
+        var sent = java.util.Set.of(listing.link());
+        when(users.findAllActiveFull()).thenReturn(List.of(first, second));
+        when(parsers.fetchListingsForFilter(first)).thenReturn(rows);
+        when(notifications.alreadySentLinks(1L, rows)).thenReturn(sent);
+        when(parsers.filterForScheduler(rows, first, sent)).thenReturn(result(rows));
+        when(parsers.filterForScheduler(rows, second, java.util.Set.of())).thenReturn(result(rows));
+        when(notifications.sendWithOutcome(second, listing, false)).thenReturn(NotificationService.DeliveryOutcome.SENT);
+        var scheduler = scheduler();
+        scheduler.tick();
+        verify(notifications, never()).sendWithOutcome(first, listing, false);
+        verify(notifications).sendWithOutcome(second, listing, false);
+        assertThat(scheduler.getLastRunStats().totalSendAttempts()).isEqualTo(2);
+        assertThat(scheduler.getLastDeliveryOutcomes()).containsEntry(NotificationService.DeliveryOutcome.ALREADY_SENT, 1)
+                .containsEntry(NotificationService.DeliveryOutcome.SENT, 1);
     }
 
     @Test
@@ -112,6 +136,7 @@ class SchedulerStatisticsTest {
         scheduler.tick();
         var stats = scheduler.getLastRunStats();
         assertThat(stats.aggregateFilteredBase()).isEqualTo(10);
+        verify(notifications, times(1)).alreadySentLinks(1L, rows);
         assertThat(stats.aggregateFinal()).isEqualTo(5);
         assertThat(stats.finalSources().total()).isEqualTo(stats.totalCandidates());
         assertThat(stats.ownerMatches()).isEqualTo(1);

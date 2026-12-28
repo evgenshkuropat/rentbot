@@ -129,6 +129,7 @@ public class SchedulerService {
         int totalCandidates = 0;
         var deliveryOutcomes = new java.util.EnumMap<NotificationService.DeliveryOutcome, Integer>(NotificationService.DeliveryOutcome.class);
         int totalSendAttempts = 0;
+        int historyChecksSaved = 0;
         int totalSent = 0;
         int totalSkippedByLimit = 0;
         int parserRuns = 0;
@@ -181,7 +182,9 @@ public class SchedulerService {
                                 parserRuns++;
                                 log.info("Scheduler: parsed premium key={} listings={}", premiumCacheKey, premiumListings.size());
                             }
-                            sentLinks.addAll(notificationService.alreadySentLinks(userId, premiumListings));
+                            if (!user.isActive() || !premiumCacheKey.equals(cacheKey(user))) {
+                                sentLinks.addAll(notificationService.alreadySentLinks(userId, premiumListings));
+                            }
                             ParserService.FilterResult premiumFilterResult = parserService.filterForScheduler(premiumListings, premiumFilter, sentLinks);
                             premiumMatches = premiumFilterResult.listings();
                             aggregateBase = aggregateBase.plus(premiumFilterResult.stats().filteredBaseSources());
@@ -233,8 +236,11 @@ public class SchedulerService {
                         break;
                     }
 
+                    // Only positive batch hits are final. Recheck misses against live history.
+                    boolean knownSent = sentLinks.contains(listing.link());
+                    if (knownSent) historyChecksSaved++;
                     if (sentForUser >= notificationLimit) {
-                        if (!notificationService.wasAlreadySent(userId, listing.link())) {
+                        if (!knownSent && !notificationService.wasAlreadySent(userId, listing.link())) {
                             totalSkippedByLimit++;
                             hasNewListingsBeyondFreeLimit = true;
                         } else {
@@ -247,7 +253,8 @@ public class SchedulerService {
                     try {
                         totalSendAttempts++;
                         userHandledCount++;
-                        var outcome = notificationService.sendWithOutcome(user, listing, premiumUser);
+                        var outcome = knownSent ? NotificationService.DeliveryOutcome.ALREADY_SENT
+                                : notificationService.sendWithOutcome(user, listing, premiumUser);
                         if (outcome == null) outcome = NotificationService.DeliveryOutcome.FAILED;
                         deliveryOutcomes.merge(outcome, 1, Integer::sum);
                         if (outcome == NotificationService.DeliveryOutcome.SENT) {
@@ -294,9 +301,9 @@ public class SchedulerService {
         );
 
         lastDeliveryOutcomes.set(Map.copyOf(deliveryOutcomes));
-        log.info("Scheduler delivery outcomes attempted={} outcomes={} unaccounted={}",
+        log.info("Scheduler delivery outcomes attempted={} outcomes={} unaccounted={} historyChecksSaved={}",
                 totalSendAttempts, deliveryOutcomes,
-                totalSendAttempts - deliveryOutcomes.values().stream().mapToInt(Integer::intValue).sum());
+                totalSendAttempts - deliveryOutcomes.values().stream().mapToInt(Integer::intValue).sum(), historyChecksSaved);
 
         log.info("Scheduler candidate accounting candidates={} attempted={} unattemptedInactive={} unattemptedLimitNew={} unattemptedLimitAlreadySent={} unattemptedProcessingError={} unaccounted={}",
                 totalCandidates, totalSendAttempts, unattemptedInactive, totalSkippedByLimit,
