@@ -23,6 +23,26 @@ import static org.mockito.Mockito.*;
 })
 class RepostHistoryTest {
     @Autowired SentLogRepo history;
+    @Autowired com.yourapp.rentbot.repo.UserFilterRepo users;
+    @Autowired com.yourapp.rentbot.repo.PremiumSearchRepo searches;
+
+    @Test void premiumOnlyBatchRequiresCurrentSubscriptionAndEnabledSecondSearch() {
+        Instant at = Instant.parse("2026-12-01T10:00:00Z");
+        for (long id = 1; id <= 4; id++) {
+            var user = new UserFilter();
+            user.setTelegramUserId(id);
+            user.setActive(id == 2);
+            user.setPremiumUntil(id == 3 ? at : at.plusSeconds(60));
+            users.save(user);
+            var search = new com.yourapp.rentbot.domain.PremiumSearch();
+            search.setTelegramUserId(id);
+            search.setActive(id != 4);
+            searches.save(search);
+        }
+        assertThat(users.findPremiumOnlyFull(at)).extracting(UserFilter::getTelegramUserId).containsExactly(1L);
+        assertThat(searches.findByActiveTrue()).hasSize(3);
+    }
+
     private final AtomicLong now = new AtomicLong(Instant.parse("2026-12-01T10:00:00Z").toEpochMilli());
 
     @Test void cleanupDeletesOldestConfirmedRowsInBatchesAndKeepsBoundaryAndPending() {
@@ -71,6 +91,12 @@ class RepostHistoryTest {
                 flat("unknown", 15000, "Praha", original.title()));
         assertThat(next.alreadySentLinks(101L, rows)).containsExactlyInAnyOrder(original.link(), repost.link());
         assertThat(next.alreadySentLinks(102L, rows)).isEmpty();
+        var grouped = next.historyForUsers(List.of(101L, 102L), rows);
+        assertThat(grouped).containsOnlyKeys(101L);
+        assertThat(grouped.get(101L)).containsExactlyInAnyOrder(original.link(), repost.link());
+        var exactOnly = flat("a", 15000, "", "Flat");
+        assertThat(next.historyForUsers(List.of(101L, 102L), List.of(exactOnly)))
+                .containsExactlyEntriesOf(java.util.Map.of(101L, java.util.Set.of(original.link())));
         assertThat(next.sendWithOutcome(user, repost, false)).isEqualTo(NotificationService.DeliveryOutcome.ALREADY_SENT);
         assertThat(history.countByTelegramUserIdAndPendingUntilIsNull(101L)).isOne();
         now.incrementAndGet();

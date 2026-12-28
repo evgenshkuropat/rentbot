@@ -45,10 +45,9 @@ public class PremiumService {
         return premiumSearchRepo.findByTelegramUserId(userId);
     }
 
-    public List<Long> findUserIdsWithActiveSearch() {
+    public List<PremiumSearch> activeSearchesForWarmup() {
         return premiumSearchRepo.findByActiveTrue().stream()
-                .map(PremiumSearch::getTelegramUserId)
-                .filter(id -> id != null)
+                .filter(search -> search.getTelegramUserId() != null)
                 .toList();
     }
 

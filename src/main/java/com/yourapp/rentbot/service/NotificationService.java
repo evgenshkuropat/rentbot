@@ -192,6 +192,11 @@ public class NotificationService {
     }
 
     public Set<String> alreadySentLinks(Long userId, List<ListingDto> listings) {
+        return historyForUsers(List.of(userId), listings).getOrDefault(userId, Set.of());
+    }
+
+    Map<Long, Set<String>> historyForUsers(List<Long> userIds, List<ListingDto> listings) {
+        if (userIds.isEmpty()) return Map.of();
         Set<String> links = new HashSet<>();
         Map<String, Set<String>> linksByFlat = new HashMap<>();
         for (ListingDto row : listings) {
@@ -200,19 +205,22 @@ public class NotificationService {
             String flat = fingerprint(row);
             if (flat != null) linksByFlat.computeIfAbsent(flat, ignored -> new HashSet<>()).add(row.link());
         }
-        if (links.isEmpty()) return Set.of();
-        if (linksByFlat.isEmpty()) return sentLogRepo.findSentKeys(userId, links);
+        if (links.isEmpty()) return Map.of();
 
         Instant since = Instant.ofEpochMilli(clock.getAsLong()).minus(repostDays, ChronoUnit.DAYS);
-        Set<String> sent = new HashSet<>();
-        for (var entry : sentLogRepo.findDeliveryHistory(userId, links, linksByFlat.keySet(), since)) {
+        Map<Long, Set<String>> history = new HashMap<>();
+        var matches = linksByFlat.isEmpty()
+                ? sentLogRepo.findExactHistory(userIds, links)
+                : sentLogRepo.findDeliveryHistory(userIds, links, linksByFlat.keySet(), since);
+        for (var entry : matches) {
+            Set<String> sent = history.computeIfAbsent(entry.telegramUserId(), ignored -> new HashSet<>());
             if (links.contains(entry.listingKey())) sent.add(entry.listingKey());
             // An exact link may match even outside the repost window.
             if (!entry.sentAt().isBefore(since)) {
                 sent.addAll(linksByFlat.getOrDefault(entry.flatFingerprint(), Set.of()));
             }
         }
-        return sent;
+        return history;
     }
 
     public boolean wasAlreadySent(Long userId, ListingDto row) {

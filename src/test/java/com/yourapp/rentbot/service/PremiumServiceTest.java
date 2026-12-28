@@ -98,7 +98,7 @@ class PremiumServiceTest {
 
         when(premiumSearchRepo.findByActiveTrue()).thenReturn(java.util.List.of(valid, broken));
 
-        assertThat(service.findUserIdsWithActiveSearch()).containsExactly(14L);
+        assertThat(service.activeSearchesForWarmup()).containsExactly(valid);
     }
 
     private static UserFilter user(long id) {

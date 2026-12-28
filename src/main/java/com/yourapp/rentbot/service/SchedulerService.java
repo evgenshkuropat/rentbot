@@ -99,10 +99,11 @@ public class SchedulerService {
         for (UserFilter user : userFilterRepo.findAllActiveFull()) {
             usersById.put(user.getTelegramUserId(), user);
         }
-        for (Long premiumUserId : premiumService.findUserIdsWithActiveSearch()) {
-            userFilterRepo.findFullById(premiumUserId)
-                    .filter(premiumService::isActive)
-                    .ifPresent(user -> usersById.putIfAbsent(user.getTelegramUserId(), user));
+        var extraSearches = premiumService.activeSearchesForWarmup();
+        if (!extraSearches.isEmpty()) {
+            for (UserFilter user : userFilterRepo.findPremiumOnlyFull(Instant.now())) {
+                usersById.putIfAbsent(user.getTelegramUserId(), user);
+            }
         }
         List<UserFilter> users = new ArrayList<>(usersById.values());
 
@@ -118,13 +119,16 @@ public class SchedulerService {
         log.info("Scheduler: checking {} users; premium users are processed first", users.size());
 
         List<Region> bazosRegions = new ArrayList<>();
+        Map<Long, Region> extraRegions = new HashMap<>();
+        for (PremiumSearch search : extraSearches) {
+            extraRegions.put(search.getTelegramUserId(), search.getRegion());
+        }
         for (UserFilter user : users) {
             if (user.isActive()) bazosRegions.add(user.getRegion());
-            if (premiumService.isActive(user)) {
-                premiumService.findActiveSearch(user.getTelegramUserId())
-                        .ifPresent(search -> bazosRegions.add(search.getRegion()));
-            }
+            Region extra = extraRegions.get(user.getTelegramUserId());
+            if (extra != null && premiumService.isActive(user)) bazosRegions.add(extra);
         }
+        var history = new CycleHistory(users);
         long warmupStart = System.nanoTime();
         parserService.refreshBazosForRegions(bazosRegions);
         long warmupMs = NANOSECONDS.toMillis(System.nanoTime() - warmupStart);
@@ -174,7 +178,7 @@ public class SchedulerService {
                         log.info("Scheduler: parsed key={} listings={}", cacheKey, allListings.size());
                     }
 
-                    sentLinks.addAll(notificationService.alreadySentLinks(userId, allListings));
+                    sentLinks.addAll(history.forUser(userId, allListings));
                     ParserService.FilterResult filterResult = parserService.filterForScheduler(allListings, user, sentLinks);
                     listings.addAll(filterResult.listings());
                     aggregateBase = aggregateBase.plus(filterResult.stats().filteredBaseSources());
@@ -184,6 +188,7 @@ public class SchedulerService {
 
                 List<ListingDto> premiumMatches = List.of();
                 if (premiumUser) {
+                    // The second search may have been stopped during warmup.
                     PremiumSearch extraSearch = premiumService.findActiveSearch(userId).orElse(null);
                     if (extraSearch != null) {
                         try {
@@ -343,6 +348,8 @@ public class SchedulerService {
                 warmupMs, NANOSECONDS.toMillis(regionNanos), firstSentMs,
                 timedSends == 0 ? -1 : NANOSECONDS.toMillis(totalDelayNanos / timedSends),
                 timedSends == 0 ? -1 : NANOSECONDS.toMillis(maxDelayNanos));
+        log.info("Scheduler main history users={} reads={} batchFailures={} durationMs={}",
+                history.usersChecked, history.reads, history.failures, NANOSECONDS.toMillis(history.elapsed));
         log.info("Scheduler timing cycleMs={} bazosWarmupMs={} regionsMs={} firstSentMs={} averageReadyToSentMs={} maxReadyToSentMs={} timedSends={}",
                 timing.cycleMs(), warmupMs, timing.regionsMs(), firstSentMs, timing.averageReadyToSentMs(),
                 timing.maxReadyToSentMs(), timedSends);
@@ -404,6 +411,58 @@ public class SchedulerService {
                 finalSources, timing
         ));
         lastCompletedAt.set(Instant.now());
+    }
+
+    // Plan reads by region without changing Premium priority or the delivery order.
+    private final class CycleHistory {
+        private static final int BATCH_SIZE = 32;
+        private final Map<Long, List<Long>> batches = new HashMap<>();
+        private final Map<Long, Set<String>> pending = new HashMap<>();
+        private int usersChecked, reads, failures;
+        private long elapsed;
+
+        CycleHistory(List<UserFilter> users) {
+            Map<String, List<Long>> byRegion = new HashMap<>();
+            for (UserFilter user : users) {
+                if (user.isActive()) {
+                    byRegion.computeIfAbsent(cacheKey(user), key -> new ArrayList<>()).add(user.getTelegramUserId());
+                }
+            }
+            for (var ids : byRegion.values()) {
+                for (int i = 0; i < ids.size(); i += BATCH_SIZE) {
+                    var batch = ids.subList(i, Math.min(i + BATCH_SIZE, ids.size()));
+                    if (batch.size() > 1) batches.put(ids.get(i), batch);
+                }
+            }
+        }
+
+        Set<String> forUser(Long id, List<ListingDto> rows) {
+            usersChecked++;
+            var cached = pending.remove(id);
+            if (cached != null) return cached;
+            if (rows.isEmpty()) return Set.of();
+            long start = System.nanoTime();
+            try {
+                var batch = batches.remove(id);
+                if (batch != null) {
+                    reads++;
+                    try {
+                        var matches = notificationService.historyForUsers(batch, rows);
+                        for (Long recipient : batch) {
+                            pending.put(recipient, matches.getOrDefault(recipient, Set.of()));
+                        }
+                        return pending.remove(id);
+                    } catch (RuntimeException e) {
+                        failures++;
+                        log.warn("Scheduler history batch failed, falling back to individual checks", e);
+                    }
+                }
+                reads++;
+                return notificationService.alreadySentLinks(id, rows);
+            } finally {
+                elapsed += System.nanoTime() - start;
+            }
+        }
     }
 
     private String cacheKey(UserFilter user) {

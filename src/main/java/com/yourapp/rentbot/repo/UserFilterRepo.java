@@ -25,6 +25,16 @@ public interface UserFilterRepo extends JpaRepository<UserFilter, Long> {
     List<UserFilter> findAllActiveFull();
 
     @Query("""
+        select uf from UserFilter uf
+        left join fetch uf.region
+        left join fetch uf.regionGroup
+        where uf.active = false and uf.premiumUntil > :now
+          and exists (select s.id from PremiumSearch s
+                      where s.telegramUserId = uf.telegramUserId and s.active = true)
+    """)
+    List<UserFilter> findPremiumOnlyFull(@Param("now") Instant now);
+
+    @Query("""
         select uf
         from UserFilter uf
         left join fetch uf.region

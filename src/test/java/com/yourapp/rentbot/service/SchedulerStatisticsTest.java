@@ -114,7 +114,7 @@ class SchedulerStatisticsTest {
         var sent = java.util.Set.of(listing.link());
         when(users.findAllActiveFull()).thenReturn(List.of(first, second));
         when(parsers.fetchListingsForFilter(first)).thenReturn(rows);
-        when(notifications.alreadySentLinks(1L, rows)).thenReturn(sent);
+        when(notifications.historyForUsers(List.of(1L, 2L), rows)).thenReturn(java.util.Map.of(1L, sent));
         when(parsers.filterForScheduler(rows, first, sent)).thenReturn(result(rows));
         when(parsers.filterForScheduler(rows, second, java.util.Set.of())).thenReturn(result(rows));
         when(notifications.sendWithOutcome(second, listing, false)).thenReturn(NotificationService.DeliveryOutcome.SENT);
@@ -189,6 +189,73 @@ class SchedulerStatisticsTest {
             assertThat(appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage))
                     .anyMatch(message -> message.contains("unattemptedLimitAlreadySent=1") && message.contains("unaccounted=0"));
         } finally { logger.detachAppender(appender); appender.stop(); }
+    }
+
+    @Test
+    void groupsHistoryInBoundedBatchesAndKeepsPremiumFirstAcrossRegions() throws Exception {
+        var group = java.util.stream.LongStream.rangeClosed(1, 65).mapToObj(SchedulerStatisticsTest::user)
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
+        var brno = user(66);
+        brno.getRegion().setCode("BRNO");
+        group.add(1, brno);
+        var vip = group.getLast();
+        var rows = rows();
+        when(users.findAllActiveFull()).thenReturn(group);
+        when(premium.isActive(any())).thenAnswer(call -> call.getArgument(0) == vip);
+        var extra = new PremiumSearch();
+        extra.setTelegramUserId(vip.getTelegramUserId());
+        extra.setRegion(new Region());
+        when(premium.activeSearchesForWarmup()).thenReturn(List.of(extra));
+        when(parsers.fetchListingsForFilter(any())).thenReturn(rows);
+        when(parsers.filterForScheduler(any(), any(), any())).thenReturn(result(List.of()));
+        scheduler().tick();
+
+        verify(parsers).refreshBazosForRegions(argThat(regions ->
+                regions.get(0) == vip.getRegion() && regions.get(1) == extra.getRegion()
+                        && regions.get(2) == group.getFirst().getRegion()));
+        var order = inOrder(parsers);
+        order.verify(parsers).filterForScheduler(eq(rows), same(vip), any());
+        order.verify(parsers).filterForScheduler(eq(rows), same(group.getFirst()), any());
+        order.verify(parsers).filterForScheduler(eq(rows), same(brno), any());
+        verify(parsers, times(2)).fetchListingsForFilter(any());
+        verify(notifications, times(2)).historyForUsers(argThat(ids -> ids.size() == 32 && !ids.contains(66L)), eq(rows));
+        verify(notifications).alreadySentLinks(66L, rows);
+        verify(notifications).alreadySentLinks(64L, rows);
+        verify(notifications, times(2)).alreadySentLinks(anyLong(), any());
+    }
+
+    @Test
+    void failedBatchFallsBackToPersonalReads() throws Exception {
+        var first = user(1);
+        var second = user(2);
+        var rows = rows();
+        when(users.findAllActiveFull()).thenReturn(List.of(first, second));
+        when(parsers.fetchListingsForFilter(first)).thenReturn(rows);
+        when(notifications.historyForUsers(any(), any())).thenThrow(new IllegalStateException("test"));
+        when(parsers.filterForScheduler(any(), any(), any())).thenReturn(result(List.of()));
+        scheduler().tick();
+        verify(notifications).alreadySentLinks(1L, rows);
+        verify(notifications).alreadySentLinks(2L, rows);
+    }
+
+    @Test
+    void premiumOnlySearchIsRecheckedAfterWarmup() {
+        var vip = user(1);
+        vip.setActive(false);
+        var search = new PremiumSearch();
+        search.setTelegramUserId(1L);
+        search.setRegion(vip.getRegion());
+        when(premium.activeSearchesForWarmup()).thenReturn(List.of(search));
+        when(users.findPremiumOnlyFull(any())).thenReturn(List.of(vip));
+        when(premium.isActive(vip)).thenReturn(true);
+        when(premium.findActiveSearch(1L)).thenReturn(Optional.empty());
+        var scheduler = scheduler();
+        scheduler.tick();
+        var ordered = inOrder(parsers, premium);
+        ordered.verify(parsers).refreshBazosForRegions(List.of(vip.getRegion()));
+        ordered.verify(premium).findActiveSearch(1L);
+        verify(users, never()).findFullById(any());
+        assertThat(scheduler.getLastRunStats().parserRuns()).isZero();
     }
 
     private SchedulerService scheduler() {
