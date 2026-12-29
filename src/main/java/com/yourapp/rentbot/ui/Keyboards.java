@@ -304,13 +304,27 @@ public class Keyboards {
     }
 
     public static InlineKeyboardMarkup withSearchCancel(InlineKeyboardMarkup choices, Language lang) {
+        return withSearchCancel(choices, lang, "PREMIUM:CANCEL_EDIT");
+    }
+
+    public static InlineKeyboardMarkup mainSearchEdit(InlineKeyboardMarkup choices, Language lang) {
+        var rows = new ArrayList<InlineKeyboardRow>();
+        for (var row : choices.getKeyboard()) {
+            var buttons = new InlineKeyboardRow();
+            for (var choice : row) buttons.add(button(choice.getText(), "MAIN:" + choice.getCallbackData()));
+            rows.add(buttons);
+        }
+        return withSearchCancel(InlineKeyboardMarkup.builder().keyboard(rows).build(), lang, "MAIN:CANCEL");
+    }
+
+    private static InlineKeyboardMarkup withSearchCancel(InlineKeyboardMarkup choices, Language lang, String cancel) {
         var rows = new ArrayList<>(choices.getKeyboard());
         rows.add(new InlineKeyboardRow(button(switch (lang) {
             case RU -> "↩️ Отмена";
             case CZ -> "↩️ Zrušit";
             case EN -> "↩️ Cancel";
             default -> "↩️ Скасувати";
-        }, "PREMIUM:CANCEL_EDIT")));
+        }, cancel)));
         return InlineKeyboardMarkup.builder().keyboard(rows).build();
     }
 

@@ -1,6 +1,8 @@
 package com.yourapp.rentbot.flow;
 
 import com.yourapp.rentbot.domain.Region;
+import com.yourapp.rentbot.domain.RegionGroup;
+import org.springframework.transaction.annotation.Transactional;
 import com.yourapp.rentbot.domain.UserFilter;
 import com.yourapp.rentbot.i18n.Language;
 import com.yourapp.rentbot.repo.RegionRepo;
@@ -36,6 +38,23 @@ public class FlowService {
     public UserFilter save(UserFilter f) {
         f.setUpdatedAt(Instant.now());
         return repo.save(f);
+    }
+
+    @Transactional
+    public void completeMainSearch(long userId, Region region, RegionGroup group, String layout, int price) {
+        if (region == null || layout == null || layout.isBlank() || price < 0
+                || (group != null && !region.getId().equals(group.getRegion().getId()))) {
+            throw new IllegalArgumentException("Invalid main search");
+        }
+        // Reload under the same lock as payments so an edit cannot undo a subscription renewal.
+        UserFilter current = repo.lockForPayment(userId).orElseThrow();
+        current.setRegion(region);
+        current.setRegionGroup(group);
+        current.setLayout(layout);
+        current.setMaxPrice(price);
+        current.setStep(FlowStep.CONFIRM);
+        current.setActive(true);
+        save(current);
     }
 
     public UserFilter reset(long userId) {

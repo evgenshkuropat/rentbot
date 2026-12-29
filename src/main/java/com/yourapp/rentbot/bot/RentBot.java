@@ -123,12 +123,12 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private final AtomicBoolean premiumSecondSearchReminderAutoRunning = new AtomicBoolean(false);
 
     private record SearchDraft(long chatId, int messageId, List<String> choices,
-                               Region region, RegionGroup group, String layout) {}
+                               Region region, RegionGroup group, String layout, Integer quickPrice) {}
     private final InteractionCache<SearchDraft> searchDrafts = new InteractionCache<>(Duration.ofMinutes(30));
 
     private record SearchPage(List<ListingDto> rows, int index, String id, Instant premiumUntil) {}
     private final InteractionCache<SearchPage> searchCache = new InteractionCache<>(Duration.ofHours(6));
-    private final InteractionCache<String> filterEditMode = new InteractionCache<>(Duration.ofHours(6));
+    private final InteractionCache<SearchDraft> filterEditMode = new InteractionCache<>(Duration.ofMinutes(30));
     private static final String EDIT_CITY = "CITY";
     private static final String EDIT_DISTRICT = "DISTRICT";
     private static final String EDIT_LAYOUT = "LAYOUT";
@@ -538,11 +538,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 || text.equals("🔄 Новый поиск")
                 || text.equals("🔄 Nové hledání")
                 || text.equals("🔄 New search")) {
-            filterEditMode.remove(userId);
-            searchCache.remove(userId);
-            flowService.reset(userId);
-
-            sendRegionsEntry(chatId, userId, msg(userId, "search.new"));
+            startMainEdit(chatId, userId, lang, null, FlowStep.CITY);
             return;
         }
 
@@ -940,7 +936,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 || data.startsWith("PREMIUM:LAYOUT:") || data.startsWith("PREMIUM:PRICE:")
                 || data.equals("PREMIUM:CANCEL_EDIT");
         // Keep payment buttons available for retry until Telegram accepts the next screen.
-        if (!data.startsWith("LISTING:") && !favoriteAddCallback && !premiumEntry && !searchEdit
+        if (!data.startsWith("LISTING:") && !favoriteAddCallback && !premiumEntry && !searchEdit && !data.startsWith("MAIN:")
                 && !data.equals("PREMIUM:STARS") && !data.equals("PREMIUM:SETUP")) {
             disableInlineKeyboard(update);
         }
@@ -949,6 +945,12 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 .orElseGet(() -> flowService.getOrCreate(userId));
 
         Language lang = getUserLanguage(userId);
+
+        if (data.startsWith("MAIN:")) {
+            editMainSearch(chatId, userId, update.getCallbackQuery().getMessage().getMessageId(), data, f, lang);
+            disableInlineKeyboard(update);
+            return;
+        }
 
         if (data.startsWith("LISTING:OWNER:")) {
             OwnerListing owner = approvedOwner(data.substring("LISTING:OWNER:".length()));
@@ -1454,54 +1456,13 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                         flowService.pretty(fullFilter, lang),
                         Keyboards.editFilterKeyboard(hasDistricts(fullFilter), lang));
 
-                case EDIT_CITY -> {
-                    filterEditMode.remove(userId);
-                    fullFilter.setActive(false);
-                    fullFilter.setStep(FlowStep.CITY);
-                    flowService.save(fullFilter);
-                    sendRegionsEntry(chatId, userId, editPrompt(lang, EDIT_CITY));
-                }
-
+                case EDIT_CITY -> startMainEdit(chatId, userId, lang, fullFilter, FlowStep.CITY);
                 case EDIT_DISTRICT -> {
-                    if (!hasDistricts(fullFilter)) {
-                        send(chatId,
-                                editUnavailable(lang),
-                                Keyboards.editFilterKeyboard(false, lang));
-                        return;
-                    }
-
-                    filterEditMode.put(userId, EDIT_DISTRICT);
-                    fullFilter.setActive(false);
-                    fullFilter.setStep(FlowStep.DISTRICT_GROUP);
-                    flowService.save(fullFilter);
-
-                    List<RegionGroup> groups = regionGroupRepo.findByRegionId(fullFilter.getRegion().getId());
-                    send(chatId, msg(userId, "district.choose"), Keyboards.regionGroupsKeyboard(groups, lang));
+                    if (hasDistricts(fullFilter)) startMainEdit(chatId, userId, lang, fullFilter, FlowStep.DISTRICT_GROUP);
+                    else send(chatId, editUnavailable(lang), Keyboards.editFilterKeyboard(false, lang));
                 }
-
-                case EDIT_LAYOUT -> {
-                    filterEditMode.put(userId, EDIT_LAYOUT);
-                    fullFilter.setActive(false);
-                    fullFilter.setStep(FlowStep.LAYOUT);
-                    flowService.save(fullFilter);
-                    send(chatId, msg(userId, "layout.choose"), Keyboards.layoutKeyboard(lang));
-                }
-
-                case "PRICE" -> {
-                    filterEditMode.remove(userId);
-                    fullFilter.setActive(false);
-                    if (fullFilter.getLayout() == null || fullFilter.getLayout().isBlank()) {
-                        fullFilter.setStep(FlowStep.LAYOUT);
-                        flowService.save(fullFilter);
-                        send(chatId, msg(userId, "layout.choose"), Keyboards.layoutKeyboard(lang));
-                        return;
-                    }
-
-                    fullFilter.setStep(FlowStep.MAX_PRICE);
-                    flowService.save(fullFilter);
-                    send(chatId, msg(userId, "price.choose"), Keyboards.priceKeyboard(lang));
-                }
-
+                case EDIT_LAYOUT -> startMainEdit(chatId, userId, lang, fullFilter, FlowStep.LAYOUT);
+                case "PRICE" -> startMainEdit(chatId, userId, lang, fullFilter, FlowStep.MAX_PRICE);
                 default -> send(chatId, msg(userId, "callback.unknown") + data, null);
             }
 
@@ -1603,14 +1564,6 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             f.setRegionGroup(group);
             f.setActive(false);
 
-            if (EDIT_DISTRICT.equals(filterEditMode.remove(userId))
-                    && f.getLayout() != null
-                    && f.getMaxPrice() != null) {
-                f.setStep(FlowStep.CONFIRM);
-                enableSubscriptionAndSendListings(chatId, userId, f, lang);
-                return;
-            }
-
             f.setStep(FlowStep.LAYOUT);
             flowService.save(f);
 
@@ -1623,13 +1576,6 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
             f.setLayout(layout);
             f.setActive(false);
-
-            if (EDIT_LAYOUT.equals(filterEditMode.remove(userId))
-                    && f.getMaxPrice() != null) {
-                f.setStep(FlowStep.CONFIRM);
-                enableSubscriptionAndSendListings(chatId, userId, f, lang);
-                return;
-            }
 
             f.setStep(FlowStep.MAX_PRICE);
             flowService.save(f);
@@ -1668,10 +1614,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
 
         if (data.equals("CONFIRM:RESET")) {
-            filterEditMode.remove(userId);
-            searchCache.remove(userId);
-            flowService.reset(userId);
-            sendRegionsEntry(chatId, userId, msg(userId, "filter.reset"));
+            startMainEdit(chatId, userId, lang, f, FlowStep.CITY);
             return;
         }
 
@@ -2051,9 +1994,11 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private void enableSubscriptionAndSendListings(long chatId, long userId, UserFilter filter, Language lang) throws TelegramApiException {
         filter.setActive(true);
         flowService.save(filter);
+        showSavedMainSearch(chatId, userId, lang);
+    }
 
-        UserFilter fullFilter = userFilterRepo.findFullById(userId)
-                .orElseGet(() -> filter);
+    private void showSavedMainSearch(long chatId, long userId, Language lang) throws TelegramApiException {
+        UserFilter fullFilter = userFilterRepo.findFullById(userId).orElseThrow();
 
         send(chatId,
                 msg(userId, "subscribe.enabled") + "\n\n" + flowService.pretty(fullFilter, lang),
@@ -2262,13 +2207,128 @@ Please verify the information yourself — the bot only shares a useful source.
         };
     }
 
+    private void startMainEdit(long chatId, long userId, Language lang, UserFilter current, FlowStep step)
+            throws TelegramApiException {
+        if (current == null || current.getRegion() == null || !hasCompletedSearch(current)) step = FlowStep.CITY;
+        if (step == FlowStep.CITY) {
+            promptMainEdit(chatId, userId, lang, step, null, null, null, null);
+            return;
+        }
+        if (step == FlowStep.MAX_PRICE && (current.getLayout() == null || current.getLayout().isBlank())) {
+            step = FlowStep.LAYOUT;
+        }
+        // Only a direct district/layout edit can reuse an existing budget, including zero.
+        Integer quickPrice = step == FlowStep.MAX_PRICE ? null : current.getMaxPrice();
+        promptMainEdit(chatId, userId, lang, step, current.getRegion(), current.getRegionGroup(),
+                current.getLayout(), quickPrice);
+    }
+
+    private void promptMainEdit(long chatId, long userId, Language lang, FlowStep step, Region region,
+                                RegionGroup group, String layout, Integer quickPrice) throws TelegramApiException {
+        String text;
+        InlineKeyboardMarkup choices;
+        switch (step) {
+            case CITY -> {
+                text = editPrompt(lang, EDIT_CITY);
+                choices = Keyboards.regionsEntryKeyboard(regionRepo.findByPopularTrueOrderByTitleAsc(), lang);
+            }
+            case DISTRICT_GROUP -> {
+                text = msg(userId, "district.choose");
+                choices = Keyboards.regionGroupsKeyboard(regionGroupRepo.findByRegionId(region.getId()), lang);
+            }
+            case LAYOUT -> {
+                text = msg(userId, "layout.choose");
+                choices = Keyboards.layoutKeyboard(lang);
+            }
+            case MAX_PRICE -> {
+                text = msg(userId, "price.choose");
+                choices = Keyboards.priceKeyboard(lang);
+            }
+            default -> throw new IllegalArgumentException("Invalid edit step");
+        }
+        promptDraft(filterEditMode, chatId, userId, text, Keyboards.mainSearchEdit(choices, lang),
+                region, group, layout, quickPrice);
+    }
+
+    private void editMainSearch(long chatId, long userId, int messageId, String data, UserFilter user, Language lang)
+            throws TelegramApiException {
+        var draft = filterEditMode.get(userId);
+        if (draft == null || draft.chatId() != chatId || draft.messageId() != messageId || !draft.choices().contains(data)) {
+            send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(lang));
+            return;
+        }
+        if (data.equals("MAIN:CANCEL")) {
+            filterEditMode.remove(userId);
+            if (hasCompletedSearch(user)) send(chatId, flowService.pretty(user, lang), Keyboards.filterActionsKeyboard(lang));
+            else resumeSetup(chatId, userId, user, lang);
+            return;
+        }
+        Region region = draft.region();
+        RegionGroup group = draft.group();
+        String layout = draft.layout();
+        Integer price = draft.quickPrice();
+        String value = data.substring(data.lastIndexOf(':') + 1);
+        if (data.startsWith("MAIN:SETUP:BACK:")) {
+            FlowStep previous = switch (FlowStep.valueOf(value)) {
+                case MAX_PRICE -> FlowStep.LAYOUT;
+                case LAYOUT -> region.isHasDistricts() ? FlowStep.DISTRICT_GROUP : FlowStep.CITY;
+                default -> FlowStep.CITY;
+            };
+            promptMainEdit(chatId, userId, lang, previous, region, group, null, null);
+            return;
+        }
+        if (data.equals("MAIN:REGION:OTHER")) {
+            var others = regionRepo.findByPopularFalseOrderByTitleAsc();
+            if (others.isEmpty()) {
+                promptMainEdit(chatId, userId, lang, FlowStep.CITY, null, null, null, null);
+                return;
+            }
+            promptDraft(filterEditMode, chatId, userId, msg(userId, "city.choose"),
+                    Keyboards.mainSearchEdit(Keyboards.regionsKeyboard(others), lang), null, null, null, null);
+            return;
+        }
+        if (data.startsWith("MAIN:REGION:")) {
+            region = regionRepo.findByCode(value).orElseThrow();
+            promptMainEdit(chatId, userId, lang, region.isHasDistricts() ? FlowStep.DISTRICT_GROUP : FlowStep.LAYOUT,
+                    region, null, null, null);
+            return;
+        }
+        if (data.startsWith("MAIN:GROUP:")) {
+            group = regionGroupRepo.findByCode(value).orElseThrow();
+            if (!region.getId().equals(group.getRegion().getId())) return;
+            if (layout == null || layout.isBlank() || price == null) {
+                promptMainEdit(chatId, userId, lang, FlowStep.LAYOUT, region, group, null, null);
+                return;
+            }
+        } else if (data.startsWith("MAIN:LAYOUT:")) {
+            layout = value;
+            if (price == null) {
+                promptMainEdit(chatId, userId, lang, FlowStep.MAX_PRICE, region, group, layout, null);
+                return;
+            }
+        } else if (data.startsWith("MAIN:PRICE:")) {
+            price = Integer.parseInt(value);
+        } else return;
+
+        flowService.completeMainSearch(userId, region, group, layout, price);
+        filterEditMode.remove(userId);
+        searchCache.remove(userId);
+        showSavedMainSearch(chatId, userId, lang);
+    }
+
     private void promptSecondSearch(long chatId, long userId, Language lang, String text, InlineKeyboardMarkup keyboard,
                                     Region region, RegionGroup group, String layout) throws TelegramApiException {
-        var markup = Keyboards.withSearchCancel(keyboard, lang);
+        promptDraft(searchDrafts, chatId, userId, text, Keyboards.withSearchCancel(keyboard, lang),
+                region, group, layout, null);
+    }
+
+    private void promptDraft(InteractionCache<SearchDraft> cache, long chatId, long userId, String text,
+                             InlineKeyboardMarkup markup, Region region, RegionGroup group, String layout,
+                             Integer quickPrice) throws TelegramApiException {
         var choices = markup.getKeyboard().stream().flatMap(List::stream).map(button -> button.getCallbackData()).toList();
         var message = telegramClient.execute(SendMessage.builder().chatId(chatId).text(text).replyMarkup(markup).build());
         // Keep the previous step usable if Telegram failed to deliver the next one.
-        searchDrafts.put(userId, new SearchDraft(chatId, message.getMessageId(), choices, region, group, layout));
+        cache.put(userId, new SearchDraft(chatId, message.getMessageId(), choices, region, group, layout, quickPrice));
     }
 
     private void editSecondSearch(long chatId, long userId, int messageId, String data, UserFilter user, Language lang)

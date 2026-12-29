@@ -247,6 +247,129 @@ class WelcomeNavigationTest {
         return text.getValue();
     }
 
+    private UserFilterRepo prepareMainEdit() throws Exception {
+        var users = mock(UserFilterRepo.class);
+        var regions = mock(RegionRepo.class);
+        var city = new Region();
+        city.setCode("KOLIN");
+        city.setTitle("Kolín");
+        when(regions.findByPopularTrueOrderByTitleAsc()).thenReturn(List.of(city));
+        when(regions.findByCode("KOLIN")).thenReturn(Optional.of(city));
+        filter.setTelegramUserId(USER_ID);
+        filter.setRegion(new Region());
+        filter.getRegion().setTitle("Brno");
+        filter.getRegion().setCode("BRNO");
+        filter.setActive(true);
+        filter.setOnboarded(true);
+        filter.setStep(FlowStep.CONFIRM);
+        filter.setLayout("1");
+        filter.setMaxPrice(15000);
+        when(users.findById(USER_ID)).thenReturn(Optional.of(filter));
+        when(users.lockForPayment(USER_ID)).thenReturn(Optional.of(filter));
+        var parser = mock(ParserService.class);
+        when(parser.findNewListings(USER_ID)).thenReturn(new ParserService.ManualResults(List.of(), null));
+        ReflectionTestUtils.setField(bot, "parserService", parser);
+        ReflectionTestUtils.setField(bot, "flowService", new FlowService(users, regions));
+        ReflectionTestUtils.setField(bot, "regionRepo", regions);
+        ReflectionTestUtils.setField(bot, "filterEditMode", new InteractionCache<>(java.time.Duration.ofMinutes(30)));
+        var sequence = new java.util.concurrent.atomic.AtomicInteger();
+        when(client.execute(any(SendMessage.class))).thenAnswer(call -> {
+            var sent = new Message();
+            sent.setMessageId(sequence.incrementAndGet());
+            return sent;
+        });
+        return users;
+    }
+
+    @Test
+    void mainSearchSurvivesBackCancelAndStaleBudgetButtons() throws Exception {
+        var users = prepareMainEdit();
+        click("EDIT:CITY");
+        click("MAIN:REGION:KOLIN", 1);
+        click("MAIN:LAYOUT:3", 2);
+        click("MAIN:SETUP:BACK:MAX_PRICE", 3);
+        click("MAIN:CANCEL", 4);
+        click("MAIN:PRICE:0", 3);
+        assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "button.expired"));
+
+        click("CONFIRM:RESET");
+        click("MAIN:REGION:KOLIN", 7);
+        click("MAIN:LAYOUT:2", 8);
+        click("MAIN:PRICE:0", 3);
+        verify(users, never()).save(any());
+        assertThat(filter.isActive()).isTrue();
+        assertThat(filter.getStep()).isEqualTo(FlowStep.CONFIRM);
+        assertThat(filter.getRegion().getCode()).isEqualTo("BRNO");
+        assertThat(filter.getLayout()).isEqualTo("1");
+        assertThat(filter.getMaxPrice()).isEqualTo(15000);
+
+        click("MAIN:PRICE:0", 9);
+        click("MAIN:PRICE:0", 9);
+        verify(users).save(filter);
+        assertThat(filter.isActive()).isTrue();
+        assertThat(filter.getRegion().getCode()).isEqualTo("KOLIN");
+        assertThat(filter.getLayout()).isEqualTo("2");
+        assertThat(filter.getMaxPrice()).isZero();
+    }
+
+    @Test
+    void stopInvalidatesPendingBudgetChange() throws Exception {
+        var users = prepareMainEdit();
+        click("EDIT:PRICE");
+        assertThat(filter.isActive()).isTrue();
+        verify(users, never()).save(any());
+        click("CONFIRM:STOP");
+        click("MAIN:PRICE:25000", 1);
+        assertThat(filter.isActive()).isFalse();
+        assertThat(filter.getMaxPrice()).isEqualTo(15000);
+        verify(users, never()).lockForPayment(USER_ID);
+    }
+
+    @Test
+    void quickPriceEditPreservesLayout() throws Exception {
+        var users = prepareMainEdit();
+        click("EDIT:PRICE");
+        click("MAIN:PRICE:25000", 1);
+        verify(users).save(filter);
+        assertThat(filter.getMaxPrice()).isEqualTo(25000);
+        assertThat(filter.getLayout()).isEqualTo("1");
+    }
+
+    @Test
+    void quickDistrictEditPreservesLayoutAndBudget() throws Exception {
+        var users = prepareMainEdit();
+        var city = filter.getRegion();
+        city.setHasDistricts(true);
+        ReflectionTestUtils.setField(city, "id", 1L);
+        var group = new RegionGroup();
+        group.setRegion(city);
+        group.setCode("BRNO_ALL");
+        group.setTitle("Brno");
+        var groups = mock(RegionGroupRepo.class);
+        when(groups.findByRegionId(1L)).thenReturn(List.of(group));
+        when(groups.findByCode("BRNO_ALL")).thenReturn(Optional.of(group));
+        ReflectionTestUtils.setField(bot, "regionGroupRepo", groups);
+        click("EDIT:DISTRICT");
+        assertThat(filter.isActive()).isTrue();
+        click("MAIN:GROUP:BRNO_ALL", 1);
+        verify(users).save(filter);
+        assertThat(filter.getRegionGroup()).isSameAs(group);
+        assertThat(filter.getLayout()).isEqualTo("1");
+        assertThat(filter.getMaxPrice()).isEqualTo(15000);
+    }
+
+    @Test
+    void quickLayoutEditPreservesUnlimitedBudget() throws Exception {
+        var users = prepareMainEdit();
+        filter.setMaxPrice(0);
+        click("EDIT:LAYOUT");
+        assertThat(filter.isActive()).isTrue();
+        click("MAIN:LAYOUT:2", 1);
+        verify(users).save(filter);
+        assertThat(filter.getLayout()).isEqualTo("2");
+        assertThat(filter.getMaxPrice()).isZero();
+    }
+
     @Test
     void secondSearchIsReplacedOnlyByCurrentBudgetButton() throws Exception {
         var users = mock(UserFilterRepo.class);
