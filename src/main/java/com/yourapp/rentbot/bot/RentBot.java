@@ -31,6 +31,7 @@ import com.yourapp.rentbot.service.ParserService;
 import com.yourapp.rentbot.service.PremiumService;
 import com.yourapp.rentbot.service.PremiumPaymentService;
 import com.yourapp.rentbot.service.PremiumTransfers;
+import com.yourapp.rentbot.service.PaymentDestinations;
 import com.yourapp.rentbot.service.StarPaymentService;
 import org.telegram.telegrambots.meta.api.methods.AnswerPreCheckoutQuery;
 import org.telegram.telegrambots.meta.api.objects.payments.PreCheckoutQuery;
@@ -1402,19 +1403,19 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         if (data.equals("SUPPORT:PRIVATBANK")) {
             showSupportPayment(chatId, userId, lang, SupportEvent.Type.PRIVATBANK,
-                    "PrivatBank", "https://www.privat24.ua/send/47m35");
+                    "PrivatBank", PaymentDestinations.PRIVATBANK);
             return;
         }
 
         if (data.equals("SUPPORT:PAYPAL")) {
             showSupportPayment(chatId, userId, lang, SupportEvent.Type.PAYPAL,
-                    "PayPal", "https://www.paypal.me/YEVHENSHKUROPAT");
+                    "PayPal", PaymentDestinations.PAYPAL);
             return;
         }
 
         if (data.equals("SUPPORT:REVOLUT")) {
             showSupportPayment(chatId, userId, lang, SupportEvent.Type.REVOLUT,
-                    "Revolut", "https://revolut.me/evzen13");
+                    "Revolut", PaymentDestinations.REVOLUT);
             return;
         }
 
@@ -2105,27 +2106,27 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             case RU -> """
                     💳 Raiffeisenbank
 
-                    Счёт: 972026002/5500
+                    Счёт: %s
 
-                    Откройте приложение своего банка, выберите платёж по реквизитам и укажите этот счёт.""";
+                    Откройте приложение своего банка, выберите платёж по реквизитам и укажите этот счёт.""".formatted(PaymentDestinations.RAIFFEISEN);
             case CZ -> """
                     💳 Raiffeisenbank
 
-                    Účet: 972026002/5500
+                    Účet: %s
 
-                    Otevřete aplikaci své banky, zvolte platbu na účet a zadejte tento účet.""";
+                    Otevřete aplikaci své banky, zvolte platbu na účet a zadejte tento účet.""".formatted(PaymentDestinations.RAIFFEISEN);
             case EN -> """
                     💳 Raiffeisenbank
 
-                    Account: 972026002/5500
+                    Account: %s
 
-                    Open your banking app, choose a bank transfer and enter this account.""";
+                    Open your banking app, choose a bank transfer and enter this account.""".formatted(PaymentDestinations.RAIFFEISEN);
             default -> """
                     💳 Raiffeisenbank
 
-                    Рахунок: 972026002/5500
+                    Рахунок: %s
 
-                    Відкрийте застосунок свого банку, оберіть платіж за реквізитами та вкажіть цей рахунок.""";
+                    Відкрийте застосунок свого банку, оберіть платіж за реквізитами та вкажіть цей рахунок.""".formatted(PaymentDestinations.RAIFFEISEN);
         };
     }
 
