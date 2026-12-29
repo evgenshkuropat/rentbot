@@ -163,6 +163,7 @@ public class BazosParser {
                     continue;
                 }
 
+                if (RentalText.closedListing(title) || RentalText.closedListing(containerText)) continue;
                 String layout = RentalText.layout(title, containerText);
                 int price = extractPrice(container);
 

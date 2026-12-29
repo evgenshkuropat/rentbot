@@ -164,6 +164,7 @@ public class SrealityParser {
 
                 for (JsonNode estate : estates) {
                     String title = estate.path("name").asText("");
+                    if (RentalText.closedListing(title)) continue;
                     int priceCzk = extractPrice(estate);
                     String link = buildLink(estate);
                     String layout = RentalText.layout(title);
@@ -306,6 +307,7 @@ public class SrealityParser {
             }
 
             String cardText = extractCardText(linkElement);
+            if (RentalText.closedListing(cardText) || RentalText.closedListing(linkElement.text())) continue;
             String title = extractHtmlTitle(cardText, link);
             int price = RentalText.monthlyPrice(cardText);
             if (price < 0) continue;

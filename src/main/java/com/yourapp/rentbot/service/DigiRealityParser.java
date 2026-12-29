@@ -155,6 +155,7 @@ public class DigiRealityParser {
             String link = elementText(item, "link");
             String descriptionHtml = elementText(item, "description");
             String description = normalizeWhitespace(Jsoup.parse(descriptionHtml).text());
+            if (RentalText.closedListing(title) || RentalText.closedListing(description)) continue;
             String searchable = normalizeForMatch(title + " " + description);
 
             if (link.isBlank()) {

@@ -9,6 +9,27 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class RentalTextTest {
+    @Test void recognizesClosedListingsWithoutMistakingNegationsForStatuses() {
+        for (String text : List.of("REZERVOVÁNO - Byt 2+1", "Byt 2+kk (pronajato)", "Nabídka byla odstraněna",
+                "Inzerát už není aktivní", "Byt je již pronajatý", "Prodáno!")) {
+            assertThat(RentalText.closedListing(text)).as(text).isTrue();
+        }
+        for (String text : List.of("Byt není rezervován", "Možnost rezervace", "Dosud nepronajato",
+                "Byt je volný, parkovací místo je rezervováno", "Pronajmu byt 2+kk")) {
+            assertThat(RentalText.closedListing(text)).as(text).isFalse();
+        }
+    }
+
+    @Test void skipsClosedCardsWithoutAffectingNeighbours() {
+        var doc = Jsoup.parse("""
+                <div><a href="/detail/pronajem/byt/2+kk/praha/1">REZERVOVÁNO Byt 2+kk</a> 15000 Kč</div>
+                <div><a href="/detail/pronajem/byt/2+kk/praha/2">Byt 2+kk</a> 15000 Kč</div>
+                """);
+        var rows = new SrealityParser().parseHtmlListings(doc);
+        assertThat(rows).hasSize(1);
+        assertThat(rows.getFirst().link()).endsWith("/2");
+    }
+
     @Test void separatesAdditionalChargesFromRent() {
         for (String fee : List.of("Provize RK", "Poplatky za služby", "Záloha na elektřinu", "Kauce ve výši")) {
             assertThat(RentalText.monthlyPrice(fee + " 4 500 Kč, nájem 15 000 Kč")).as(fee).isEqualTo(15000);

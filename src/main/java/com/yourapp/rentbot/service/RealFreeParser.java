@@ -69,6 +69,15 @@ public class RealFreeParser {
     }
 
     public synchronized List<ListingDto> fetchListings(Region region) {
+        // Detail checks may invalidate a listing after the catalog was cached.
+        // Leave the snapshot intact so an expired negative result can be checked again.
+        return catalogListings(region).stream().filter(row -> {
+            DetailEntry status = detailCache.get(row.link());
+            return status == null || !status.inactive();
+        }).toList();
+    }
+
+    private List<ListingDto> catalogListings(Region region) {
         if (region == null || region.getCode() == null || region.getCode().isBlank()) {
             log.info("RealFree skipped reason=missing_region");
             return List.of();
@@ -86,7 +95,7 @@ public class RealFreeParser {
             return previous.listings();
         }
         if (now < blockedUntil) {
-            var fallback = recentCache(previous, now);
+            var fallback = recentCache(previous, clock.getAsLong());
             log.info("RealFree skipped region={} reason=cooldown remainingSeconds={} cachedCount={}", city,
                     (blockedUntil - now + 999) / 1000, fallback.size());
             return fallback;
@@ -126,7 +135,7 @@ public class RealFreeParser {
         if (failed) {
             blockedUntil = clock.getAsLong() + Math.max(COOLDOWN_MS, requestGate.remainingMillis());
             if (result.isEmpty()) {
-                var fallback = recentCache(previous, now);
+                var fallback = recentCache(previous, clock.getAsLong());
                 log.warn("RealFree fallback region={} reason=request_failed cooldownSeconds={} cachedCount={}",
                         city, (blockedUntil - clock.getAsLong()) / 1000, fallback.size());
                 return fallback;
@@ -201,6 +210,10 @@ public class RealFreeParser {
             }
             String title = text(card, "h2, h3");
             if (title.isBlank()) { rejectedTitle++; continue; }
+            if (RentalText.closedListing(title) || RentalText.closedListing(card.text())) {
+                rejectedInactive++;
+                continue;
+            }
             String disposition = extractLayout(title);
             String priceText = text(card, "div.font-bold");
             int price = RentalText.price(priceText);
@@ -308,7 +321,8 @@ public class RealFreeParser {
     }
 
     private DetailEntry parseDetail(Document doc, long now) {
-        boolean inactive = doc.select("h3").stream().anyMatch(h -> fold(h.text()).contains("inzerat jiz neni aktualni"));
+        boolean inactive = doc.select("h1, h2, h3, [role=alert], .alert, .listing-status").stream()
+                .anyMatch(element -> RentalText.closedListing(element.text()));
         String layout = null;
         for (Element item : doc.select(".param-item")) {
             if ("dispozice".equals(fold(text(item, ".param-label")))) {

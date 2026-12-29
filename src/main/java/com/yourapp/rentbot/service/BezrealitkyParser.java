@@ -107,6 +107,7 @@ public class BezrealitkyParser {
             String title = extractTitle(article);
             String fullText = normalizeWhitespace(article.text());
 
+            if (RentalText.closedListing(title) || RentalText.closedListing(fullText)) continue;
             int price = RentalText.monthlyPrice(fullText);
             if (price < 0) continue;
             String layout = RentalText.layout(title, fullText);

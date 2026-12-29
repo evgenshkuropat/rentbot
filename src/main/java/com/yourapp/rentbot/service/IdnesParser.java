@@ -168,6 +168,7 @@ public class IdnesParser {
             }
 
             String title = extractTitle(card, wholeText);
+            if (RentalText.closedListing(wholeText) || RentalText.closedListing(linkEl.text())) continue;
             int priceCzk = RentalText.monthlyPrice(wholeText);
             if (priceCzk < 0) {
                 skippedPrice++;

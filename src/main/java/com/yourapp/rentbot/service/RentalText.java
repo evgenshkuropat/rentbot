@@ -64,6 +64,18 @@ final class RentalText {
                 .toLowerCase(Locale.ROOT).replaceAll("[\\p{Z}\\s]+", " ").trim();
     }
 
+    // Match explicit Czech listing statuses, not incidental words like "rezervace" in descriptions.
+    private static final Pattern CLOSED = Pattern.compile(
+            "\\b(?:inzerat|nabidka) (?:jiz |uz )?(?:neni (?:aktualni|aktivni|dostupn[ay])|"
+                    + "(?:byl[a]? |je )?(?:odstranen[ay]|smazan[ay]|neaktivni|ukoncen[ay]))\\b"
+                    + "|\\bbyt (?:je |byl )?(?:jiz |uz )?(?:pronajat|pronajaty|rezervovan|rezervovany)\\b"
+                    + "|^[^a-z0-9]*(?:(?:jiz|uz) )?(?:pronajato|rezervovano|prodano)\\b"
+                    + "|(?:[-–—|:]|\\()\\s*(?:pronajato|rezervovano|prodano)[!.) ]*$");
+
+    static boolean closedListing(String text) {
+        return text != null && CLOSED.matcher(normalize(text)).find();
+    }
+
     static boolean unrelatedTitle(String title) {
         return title != null && UNRELATED.matcher(normalize(title).replaceFirst("^[^a-z0-9]+", "")).find();
     }

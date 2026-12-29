@@ -11,6 +11,12 @@ class IdnesParserTest {
     private static final String URL = "https://reality.idnes.cz/s/pronajem/byty/praha/";
 
     @Test
+    void rejectsReservedCardBeforeTitleCleanup() throws Exception {
+        String html = card("/detail/pronajem/byt/praha/flat", "Rezervováno Pronájem bytu 2+kk", "Praha 5", "18500 Kč");
+        assertThat(new IdnesParser().parsePage(Jsoup.parse(html, URL), region())).isEmpty();
+    }
+
+    @Test
     void parsesCompleteCardsWithoutDetailsAndDeduplicatesTrackingLinks() throws Exception {
         class Stub extends IdnesParser {
             @Override Document loadDocument(String url, int timeout) { throw new AssertionError("Unexpected network request"); }

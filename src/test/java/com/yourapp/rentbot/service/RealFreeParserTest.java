@@ -105,6 +105,41 @@ class RealFreeParserTest {
     }
 
     @Test
+    void cachedCatalogDropsClosedFlatUntilDetailStatusExpires() {
+        var now = new java.util.concurrent.atomic.AtomicLong(1);
+        class Stub extends RealFreeParser {
+            boolean offline;
+            int details;
+            Stub() { super(now::get); }
+            @Override Document loadDocument(String url) throws java.io.IOException {
+                if (url.contains("/inzerat/")) {
+                    details++;
+                    return Jsoup.parse("<h1>Byt 2+kk</h1><div class=param-item>Dispozice</div>"
+                            + (details == 1 ? "<div role=alert>Inzerát již není aktuální</div>" : ""), url);
+                }
+                if (offline) throw new java.io.IOException("offline");
+                return Jsoup.parse(card("/inzerat/flat", "Ostrava", "Byt 2+kk", "14000 Kč"), url);
+            }
+        }
+        var parser = new Stub();
+        Region region = new Region();
+        region.setCode("OSTRAVA");
+        var flat = parser.fetchListings(region).getFirst();
+        assertThat(parser.availabilityFor(flat)).isEqualTo(RealFreeParser.Availability.INACTIVE);
+        assertThat(parser.fetchListings(region)).isEmpty();
+        parser.offline = true;
+        now.addAndGet(600_000);
+        assertThat(parser.fetchListings(region)).isEmpty();
+        assertThat(parser.fetchListings(region)).isEmpty();
+        assertThat(parser.details).isOne();
+        parser.offline = false;
+        now.addAndGet(3_000_000);
+        assertThat(parser.fetchListings(region)).hasSize(1);
+        assertThat(parser.availabilityFor(flat)).isEqualTo(RealFreeParser.Availability.ACTIVE);
+        assertThat(parser.details).isEqualTo(2);
+    }
+
+    @Test
     void usesDetailParametersForMissingLayoutAndRejectsExpiredDetail() {
         class Stub extends RealFreeParser {
             int details;
