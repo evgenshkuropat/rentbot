@@ -38,72 +38,52 @@ public class PremiumViewService {
     public String paymentIntro(Language lang) {
         String offer = switch (lang) {
             case UA -> """
-                    💎 Premium · %d ⭐ за 30 днів
+                    ⭐ PREMIUM — %d ⭐ за 30 днів
 
-                    🔎 Два пошуки одночасно
-                    Наприклад, шукайте однокімнатну квартиру в Празі та двокімнатну в Коліні з різними бюджетами.
+                    💎 Заощаджуйте свій час і гроші
 
-                    ⚡ Пріоритетна обробка
-                    У кожному циклі бот спочатку перевіряє пошуки Premium.
+                    ✅ 🔎 Два пошуки одночасно — за різними містами, цінами або умовами.
+                    ⚡ Пріоритетна обробка — нові відповідні оголошення надходитимуть раніше.
+                    🏠 Більше варіантів — до 10 нових оголошень за один цикл пошуку.
+                    🔑 Менше посередників — оголошення від підтверджених власників та з ознаками прямої оренди надсилатимуться першими.
 
-                    🏠 До 10 нових оголошень за цикл
-                    У безкоштовному пошуку ліміт — 5.
-
-                    🔑 Спочатку пропозиції від власників
-                    Першими надсилаємо оголошення від підтверджених власників, потім ті, де є ознаки прямої оренди.
-
-                    Разова оплата без автоподовження. Після оплати Premium активується одразу або продовжується на 30 днів.
+                    Оберіть спосіб оплати. При оплаті Stars доступ активується автоматично на 30 днів без автоподовження.
                     """;
             case RU -> """
-                    💎 Premium · %d ⭐ за 30 дней
+                    ⭐ PREMIUM — %d ⭐ за 30 дней
 
-                    🔎 Два поиска одновременно
-                    Например, ищите однокомнатную квартиру в Праге и двухкомнатную в Колине с разными бюджетами.
+                    💎 Экономьте своё время и деньги
 
-                    ⚡ Приоритетная обработка
-                    В каждом цикле бот сначала проверяет поиски Premium.
+                    ✅ 🔎 Два поиска одновременно — по разным городам, ценам или условиям.
+                    ⚡ Приоритетная обработка — новые подходящие объявления будут приходить раньше.
+                    🏠 Больше вариантов — до 10 новых объявлений за один цикл поиска.
+                    🔑 Меньше посредников — объявления от подтверждённых собственников и с признаками прямой аренды отправляются первыми.
 
-                    🏠 До 10 новых объявлений за цикл
-                    В бесплатном поиске лимит — 5.
-
-                    🔑 Сначала предложения от собственников
-                    Первыми отправляем объявления от подтверждённых собственников, затем те, где есть признаки прямой аренды.
-
-                    Разовая оплата без автопродления. После оплаты Premium активируется сразу или продлевается на 30 дней.
+                    При оплате Stars доступ активируется автоматически на 30 дней без автопродления.
                     """;
             case CZ -> """
-                    💎 Premium · %d ⭐ na 30 dní
+                    ⭐ PREMIUM — %d ⭐ na 30 dní
 
-                    🔎 Dvě hledání současně
-                    Hledejte třeba malý byt v Praze a dvoupokojový v Kolíně. Pro každé město si nastavíte vlastní rozpočet.
+                    💎 Šetřete svůj čas a peníze
 
-                    ⚡ Přednostní zpracování
-                    V každém cyklu bot nejprve zpracuje hledání uživatelů Premium.
+                    ✅ 🔎 Dvě hledání současně — podle různých měst, cen nebo podmínek.
+                    ⚡ Přednostní zpracování — nové odpovídající nabídky dostanete dříve.
+                    🏠 Více možností — až 10 nových nabídek za cyklus.
+                    🔑 Méně prostředníků — nabídky ověřených majitelů a pravděpodobné přímé pronájmy posíláme přednostně.
 
-                    🏠 Až 10 nových nabídek za cyklus
-                    Bezplatná verze má limit 5 nabídek.
-
-                    🔑 Přednost mají nabídky od majitelů
-                    Nejprve posíláme nabídky ověřených majitelů, poté ty, které pravděpodobně nabízejí přímý pronájem.
-
-                    Jednorázová platba bez automatického prodloužení. Po zaplacení se Premium ihned aktivuje nebo prodlouží o 30 dní.
+                    Při platbě Stars se přístup aktivuje automaticky na 30 dní bez automatického prodloužení.
                     """;
             case EN -> """
-                    💎 Premium · %d ⭐ for 30 days
+                    ⭐ PREMIUM — %d ⭐ for 30 days
 
-                    🔎 Two searches at once
-                    Look for a studio in Prague and a two-room flat in Kolín, each with its own budget.
+                    💎 Save time and money
 
-                    ⚡ Priority processing
-                    The bot checks Premium searches first in each cycle.
+                    ✅ 🔎 Two simultaneous searches — different cities, prices or conditions.
+                    ⚡ Priority processing — receive matching new listings earlier.
+                    🏠 More options — up to 10 new listings per search cycle.
+                    🔑 Fewer intermediaries — verified owner listings and likely direct rentals are sent first.
 
-                    🏠 Up to 10 new listings per cycle
-                    The free plan has a limit of 5.
-
-                    🔑 Owner listings first
-                    We send listings from verified owners first, followed by offers that appear to be direct rentals.
-
-                    One payment, no auto-renewal. Premium starts immediately after payment or extends your current plan by 30 days.
+                    Stars payments activate access automatically for 30 days without auto-renewal.
                     """;
         };
         String consent = switch (lang) {
@@ -112,13 +92,7 @@ public class PremiumViewService {
             case CZ -> "Klepnutím na „Zaplatit“ souhlasíte s podmínkami /terms.";
             case EN -> "By tapping Pay, you agree to the terms in /terms.";
         };
-        String comparison = switch (lang) {
-            case UA -> "📊 FREE / PREMIUM\n🔎 Пошуки: 1 / 2\n🏠 Оголошення за цикл: до 5 / до 10";
-            case RU -> "📊 FREE / PREMIUM\n🔎 Поиски: 1 / 2\n🏠 Объявления за цикл: до 5 / до 10";
-            case CZ -> "📊 FREE / PREMIUM\n🔎 Hledání: 1 / 2\n🏠 Nabídky za cyklus: až 5 / až 10";
-            case EN -> "📊 FREE / PREMIUM\n🔎 Searches: 1 / 2\n🏠 Listings per cycle: up to 5 / up to 10";
-        };
-        return offer.formatted(STARS).stripTrailing() + "\n\n" + comparison + "\n\n" + consent + "\n/paysupport";
+        return offer.formatted(STARS).stripTrailing() + "\n\n" + consent + "\n/paysupport";
     }
 
     public String starsHelp(Language lang) {
@@ -204,7 +178,7 @@ public class PremiumViewService {
     public String searchReady(Language lang, PremiumSearch search) {
         String price = search.getMaxPrice() != null && search.getMaxPrice() > 0 ? search.getMaxPrice() + " Kč" : "—";
         String district = search.getRegionGroup() == null ? "" : "\n📍 " + search.getRegionGroup().getTitle();
-        return "✅ " + switch (lang) { case RU -> "Второй поиск активен"; case CZ -> "Druhé hledání je aktivní"; case EN -> "Second search is active"; default -> "Другий пошук активний"; } + ":\n🏙 " + search.getRegion().getTitle() + district + "\n🏠 " + search.getLayout() + "\n💰 " + price;
+        return "✅ 🔎 " + switch (lang) { case RU -> "Второй поиск активен"; case CZ -> "Druhé hledání je aktivní"; case EN -> "Second search is active"; default -> "Другий пошук активний"; } + ":\n🏙 " + search.getRegion().getTitle() + district + "\n🏠 " + search.getLayout() + "\n💰 " + price;
     }
     public String searchNotConfigured(Language lang) { return switch (lang) {
         case RU -> "Второй Premium-поиск ещё не настроен."; case CZ -> "Druhé Premium hledání ještě není nastaveno.";
