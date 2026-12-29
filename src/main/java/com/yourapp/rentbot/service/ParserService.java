@@ -857,6 +857,8 @@ public class ParserService {
         return score;
     }
 
+    boolean isIdnesEnabled() { return idnesEnabled; }
+
     public ParserRunStats getLastRunStats() {
         return lastRunStats.get();
     }

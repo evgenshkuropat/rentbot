@@ -277,6 +277,7 @@ class SchedulerStatisticsTest {
         var scheduler = scheduler();
         scheduler.tick();
 
+        assertThat(scheduler.completedCycle().regional().total()).isEqualTo(29 * rows.size());
         // Each region has 344 or 345 users, hence 11 reads of up to 32 users each.
         verify(parsers, times(29)).fetchListingsForFilter(any());
         verify(notifications, times(319)).historyForUsers(argThat(ids -> ids.size() <= 32), eq(rows));
@@ -302,6 +303,7 @@ class SchedulerStatisticsTest {
         assertThat(bot.isRunning()).isFalse();
         assertThat(bot.getStartedAt()).isNull();
         assertThat(bot.getLastFailureAt()).isNotNull();
+        assertThat(bot.lastIncident().reason()).contains("базою даних");
         assertThat(bot.getLastCompletedAt()).isNull();
         bot.tick();
         assertThat(bot.getLastFailureAt()).isNull();

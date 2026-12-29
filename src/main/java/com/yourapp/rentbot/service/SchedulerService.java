@@ -36,18 +36,27 @@ public class SchedulerService {
     private static final int MAX_UNCERTAIN_DELIVERIES = 3;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
-    private final AtomicReference<SchedulerRunStats> lastRunStats =
-            new AtomicReference<>(new SchedulerRunStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ListingSourceCounts.empty(), ListingSourceCounts.empty(), SchedulerRunStats.Timing.EMPTY));
-    private final AtomicReference<Map<NotificationService.DeliveryOutcome, Integer>> lastDeliveryOutcomes =
-            new AtomicReference<>(Map.of());
+    record CycleSnapshot(Instant completedAt, SchedulerRunStats stats, ListingSourceCounts regional,
+                         Map<NotificationService.DeliveryOutcome, Integer> outcomes) {}
+    record Incident(Instant at, String reason) {}
+
+    private volatile CycleSnapshot completed = new CycleSnapshot(null,
+            new SchedulerRunStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ListingSourceCounts.empty(),
+                    ListingSourceCounts.empty(), SchedulerRunStats.Timing.EMPTY), ListingSourceCounts.empty(), Map.of());
+    private volatile Incident lastIncident;
+
+    CycleSnapshot completedCycle() { return completed; }
+    Incident lastIncident() { return lastIncident; }
 
     public Map<NotificationService.DeliveryOutcome, Integer> getLastDeliveryOutcomes() {
-        return lastDeliveryOutcomes.get();
+        return completed.outcomes();
     }
 
-    private final AtomicReference<Instant> lastCompletedAt = new AtomicReference<>();
-    private final AtomicReference<Instant> lastFailureAt = new AtomicReference<>();
-    public Instant getLastFailureAt() { return lastFailureAt.get(); }
+    public Instant getLastFailureAt() {
+        Incident incident = lastIncident;
+        Instant success = completed.completedAt();
+        return incident != null && (success == null || success.isBefore(incident.at())) ? incident.at() : null;
+    }
 
     private final AtomicReference<Instant> startedAt = new AtomicReference<>();
 
@@ -89,9 +98,11 @@ public class SchedulerService {
         startedAt.set(Instant.now());
         try {
             runScheduler();
-            lastFailureAt.set(null);
         } catch (RuntimeException failure) {
-            lastFailureAt.set(Instant.now());
+            String reason = failure instanceof CycleAborted ? failure.getMessage()
+                    : DatabaseOutage.connectionFailure(failure) != null ? "Немає з’єднання з базою даних"
+                    : failure.getClass().getSimpleName();
+            lastIncident = new Incident(Instant.now(), reason);
             log.error("Scheduler cycle aborted; next scheduled cycle will retry", failure);
             throw failure;
         } finally {
@@ -139,9 +150,8 @@ public class SchedulerService {
 
         if (users.isEmpty()) {
             log.info("Scheduler: no active users");
-            lastDeliveryOutcomes.set(Map.of());
             updateLastRunStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ListingSourceCounts.empty(), ListingSourceCounts.empty(),
-                    new SchedulerRunStats.Timing(NANOSECONDS.toMillis(System.nanoTime() - cycleStart), 0, 0, -1, -1, -1));
+                    new SchedulerRunStats.Timing(NANOSECONDS.toMillis(System.nanoTime() - cycleStart), 0, 0, -1, -1, -1), ListingSourceCounts.empty(), Map.of());
             return;
         }
 
@@ -390,7 +400,6 @@ public class SchedulerService {
                 aggregateFinal.total()
         );
 
-        lastDeliveryOutcomes.set(Map.copyOf(deliveryOutcomes));
         log.info("Scheduler delivery outcomes attempted={} outcomes={} unaccounted={} historyChecksSaved={}",
                 totalSendAttempts, deliveryOutcomes,
                 totalSendAttempts - deliveryOutcomes.values().stream().mapToInt(Integer::intValue).sum(), historyChecksSaved);
@@ -423,16 +432,19 @@ public class SchedulerService {
                 ownerMatches,
                 usersWithOwnerMatches,
                 aggregateBase,
-                aggregateFinal, timing
+                aggregateFinal, timing,
+                listingsCache.values().stream().map(ListingSourceCounts::from)
+                        .reduce(ListingSourceCounts.empty(), ListingSourceCounts::plus),
+                Map.copyOf(deliveryOutcomes)
         );
     }
 
     public SchedulerRunStats getLastRunStats() {
-        return lastRunStats.get();
+        return completed.stats();
     }
 
     public Instant getLastCompletedAt() {
-        return lastCompletedAt.get();
+        return completed.completedAt();
     }
 
     public boolean isRunning() { return running.get(); }
@@ -451,8 +463,9 @@ public class SchedulerService {
                                     int ownerMatches,
                                     int usersWithOwnerMatches,
                                     ListingSourceCounts baseSources,
-                                    ListingSourceCounts finalSources, SchedulerRunStats.Timing timing) {
-        lastRunStats.set(new SchedulerRunStats(
+                                    ListingSourceCounts finalSources, SchedulerRunStats.Timing timing,
+                                    ListingSourceCounts regional, Map<NotificationService.DeliveryOutcome, Integer> outcomes) {
+        completed = new CycleSnapshot(Instant.now(), new SchedulerRunStats(
                 usersProcessed,
                 usersWithMatches,
                 parserRuns,
@@ -466,8 +479,7 @@ public class SchedulerService {
                 usersWithOwnerMatches,
                 baseSources,
                 finalSources, timing
-        ));
-        lastCompletedAt.set(Instant.now());
+        ), regional, outcomes);
     }
 
     // Plan reads by region without changing Premium priority or the delivery order.
