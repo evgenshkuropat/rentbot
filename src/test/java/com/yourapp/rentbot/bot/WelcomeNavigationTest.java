@@ -97,7 +97,7 @@ class WelcomeNavigationTest {
     @Test
     void firstSearchConfirmationInstallsTheMenuEvenWhenThereAreNoListings() throws Exception {
         var parser = mock(ParserService.class);
-        when(parser.findNewListings(USER_ID)).thenReturn(List.of());
+        when(parser.findNewListings(USER_ID)).thenReturn(new ParserService.ManualResults(List.of(), null));
         when(flow.pretty(filter, Language.UA)).thenReturn("Saved search");
         ReflectionTestUtils.setField(bot, "parserService", parser);
 
@@ -174,9 +174,9 @@ class WelcomeNavigationTest {
                 new ListingDto("Flat " + i, 15000, "https://example.test/" + i, "2+kk",
                         "Praha", "", "Sreality", null)).toList();
         when(notifications.isAvailableForDelivery(any())).thenReturn(true);
-        ReflectionTestUtils.invokeMethod(bot, "startPagedSearch", USER_ID, USER_ID, rows);
+        ReflectionTestUtils.invokeMethod(bot, "startPagedSearch", USER_ID, USER_ID, new ParserService.ManualResults(rows, null));
         String old = arrow(lastText());
-        ReflectionTestUtils.invokeMethod(bot, "startPagedSearch", USER_ID, USER_ID, rows);
+        ReflectionTestUtils.invokeMethod(bot, "startPagedSearch", USER_ID, USER_ID, new ParserService.ManualResults(rows, null));
         String next = arrow(lastText());
         click(old);
         assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "button.expired"));
@@ -190,6 +190,28 @@ class WelcomeNavigationTest {
         assertThat(lastText().getText()).contains("Flat 1");
     }
 
+    @Test void expiredPremiumCannotOpenSecondSearchOrPageThroughMixedResults() throws Exception {
+        var premium = mock(com.yourapp.rentbot.service.PremiumService.class);
+        var notifications = mock(NotificationService.class);
+        ReflectionTestUtils.setField(bot, "premiumService", premium);
+        ReflectionTestUtils.setField(bot, "premiumViewService", new com.yourapp.rentbot.service.PremiumViewService());
+        ReflectionTestUtils.setField(bot, "premiumMetricsService", mock(com.yourapp.rentbot.service.PremiumMetricsService.class));
+        ReflectionTestUtils.setField(bot, "listingCacheService", new ListingCacheService());
+        ReflectionTestUtils.setField(bot, "notificationService", notifications);
+        when(notifications.isAvailableForDelivery(any())).thenReturn(true);
+        var row = new ListingDto("Flat", 15000, "https://example.test/1", "2+kk",
+                "Praha", "", "Sreality", null);
+        var results = new ParserService.ManualResults(List.of(row, row), java.time.Instant.now().plusSeconds(120));
+        ReflectionTestUtils.invokeMethod(bot, "startPagedSearch", USER_ID, USER_ID, results);
+        String next = arrow(lastText());
+        click(next);
+        assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "button.expired"));
+        verify(notifications, times(1)).isAvailableForDelivery(any());
+        click("SEARCH:PREMIUM");
+        verify(premium, never()).findActiveSearch(anyLong());
+        assertThat(lastText().getText()).contains("Premium");
+    }
+
     @Test void emptyNewSearchInvalidatesPreviousButtons() throws Exception {
         ReflectionTestUtils.setField(bot, "listingCacheService", new ListingCacheService());
         var notifications = mock(NotificationService.class);
@@ -197,10 +219,10 @@ class WelcomeNavigationTest {
         when(notifications.isAvailableForDelivery(any())).thenReturn(true);
         var row = new ListingDto("Flat", 15000, "https://example.test/1", "2+kk",
                 "Praha", "", "Sreality", null);
-        ReflectionTestUtils.invokeMethod(bot, "startPagedSearch", USER_ID, USER_ID, List.of(row, row));
+        ReflectionTestUtils.invokeMethod(bot, "startPagedSearch", USER_ID, USER_ID, new ParserService.ManualResults(List.of(row, row), null));
         String old = arrow(lastText());
         var parser = mock(ParserService.class);
-        when(parser.findNewListings(USER_ID)).thenReturn(List.of());
+        when(parser.findNewListings(USER_ID)).thenReturn(new ParserService.ManualResults(List.of(), null));
         ReflectionTestUtils.setField(bot, "parserService", parser);
         ReflectionTestUtils.invokeMethod(bot, "findFreshListings", USER_ID);
         click(old);
@@ -235,7 +257,7 @@ class WelcomeNavigationTest {
     void manualSearchKeepsPersistentNavigationWhenEmpty(String command) throws Exception {
         var parser = mock(ParserService.class);
         ReflectionTestUtils.setField(bot, "parserService", parser);
-        when(parser.findNewListings(USER_ID)).thenReturn(List.of());
+        when(parser.findNewListings(USER_ID)).thenReturn(new ParserService.ManualResults(List.of(), null));
         sendText(command);
         verify(parser).findNewListings(USER_ID);
         assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "search.test.empty"));
@@ -247,7 +269,7 @@ class WelcomeNavigationTest {
         var parser = mock(ParserService.class);
         ReflectionTestUtils.setField(bot, "parserService", parser);
         ReflectionTestUtils.setField(bot, "filterEditMode", new InteractionCache<>(java.time.Duration.ofHours(6)));
-        when(parser.findNewListings(USER_ID)).thenReturn(List.of()).thenThrow(new java.io.IOException("offline"));
+        when(parser.findNewListings(USER_ID)).thenReturn(new ParserService.ManualResults(List.of(), null)).thenThrow(new java.io.IOException("offline"));
         click("MENU:NEW");
         assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "search.new.empty"));
         assertThat(lastText().getReplyMarkup()).isEqualTo(Keyboards.mainMenuKeyboard(Language.UA));

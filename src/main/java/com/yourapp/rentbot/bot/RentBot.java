@@ -121,7 +121,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private final AtomicBoolean premiumExpiryReminderAutoRunning = new AtomicBoolean(false);
     private final AtomicBoolean premiumSecondSearchReminderAutoRunning = new AtomicBoolean(false);
 
-    private record SearchPage(List<ListingDto> rows, int index, String id) {}
+    private record SearchPage(List<ListingDto> rows, int index, String id, Instant premiumUntil) {}
     private final InteractionCache<SearchPage> searchCache = new InteractionCache<>(Duration.ofHours(6));
     private final InteractionCache<String> filterEditMode = new InteractionCache<>(Duration.ofHours(6));
     private static final String EDIT_CITY = "CITY";
@@ -1061,6 +1061,10 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
 
         if (data.equals("SEARCH:PREMIUM")) {
+            if (!premiumService.isActive(f)) {
+                sendPremiumIntro(chatId, userId, lang);
+                return;
+            }
             PremiumSearch search = premiumService.findActiveSearch(userId).orElse(null);
             if (search == null) {
                 send(chatId, premiumViewService.searchNotConfigured(lang), Keyboards.searchesKeyboard(false, lang));
@@ -1294,7 +1298,12 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(lang));
                 return;
             }
-            showPage(chatId, userId, page.rows(), target, direction, page);
+            if (page.premiumUntil() != null && !premiumService.isActive(f)) {
+                searchCache.remove(userId);
+                send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(lang));
+                return;
+            }
+            showPage(chatId, userId, page.rows(), target, direction, page, page.premiumUntil() == null ? null : f.getPremiumUntil());
             return;
         }
 
@@ -2095,7 +2104,8 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private void showFreshListings(long chatId, long userId, Language lang, ReplyKeyboard keyboard,
                                    String emptyKey, String errorKey) throws TelegramApiException {
         try {
-            List<ListingDto> listings = findFreshListings(userId);
+            var results = findFreshListings(userId);
+            var listings = results.rows();
             if (listings.isEmpty()) {
                 send(chatId, messageService.get(lang, emptyKey), keyboard);
                 return;
@@ -2105,20 +2115,20 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                     + messageService.get(lang, "search.found.middle") + 1
                     + messageService.get(lang, "search.found.suffix");
             send(chatId, summary, keyboard);
-            startPagedSearch(chatId, userId, listings);
+            startPagedSearch(chatId, userId, results);
         } catch (Exception e) {
             log.error("Manual listing check failed for user={} errorKey={}", userId, errorKey, e);
             send(chatId, messageService.get(lang, errorKey), keyboard);
         }
     }
 
-    private List<ListingDto> findFreshListings(long userId) throws java.io.IOException {
+    private ParserService.ManualResults findFreshListings(long userId) throws java.io.IOException {
         searchCache.remove(userId);
         return parserService.findNewListings(userId);
     }
 
-    private void startPagedSearch(long chatId, long userId, List<ListingDto> listings) throws TelegramApiException {
-        showPage(chatId, userId, listings, 0, 1, null);
+    private void startPagedSearch(long chatId, long userId, ParserService.ManualResults results) throws TelegramApiException {
+        showPage(chatId, userId, results.rows(), 0, 1, null, results.premiumUntil());
     }
 
     private void resumeSetup(long chatId, long userId, UserFilter f, Language lang) throws TelegramApiException {
@@ -2399,7 +2409,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
     }
 
     private void showPage(long chatId, long userId, List<ListingDto> rows, int index,
-                          int direction, SearchPage previous) throws TelegramApiException {
+                          int direction, SearchPage previous, Instant premiumUntil) throws TelegramApiException {
         var listings = new java.util.ArrayList<>(rows);
         while (!listings.isEmpty() && !availableInManualSearch(listings.get(index))) {
             listings.remove(index);
@@ -2411,10 +2421,16 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
             send(chatId, msg(userId, "search.results.saved.empty"), Keyboards.mainMenuKeyboard(getUserLanguage(userId)));
             return;
         }
+        // Availability checks may outlast the remaining subscription.
+        if (premiumUntil != null && !premiumUntil.isAfter(Instant.now())) {
+            searchCache.remove(userId);
+            send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(getUserLanguage(userId)));
+            return;
+        }
         String id = java.util.UUID.randomUUID().toString();
         // Keep the previous buttons usable when sending the replacement card fails.
         sendListingCard(chatId, userId, listings.get(index), index, listings.size(), id);
-        SearchPage next = new SearchPage(List.copyOf(listings), index, id);
+        SearchPage next = new SearchPage(List.copyOf(listings), index, id, premiumUntil);
         if (previous == null) searchCache.put(userId, next);
         else searchCache.replaceIfCurrent(userId, previous, next);
     }

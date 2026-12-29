@@ -79,8 +79,10 @@ public class ParserService {
         log.info("DigiReality owner parser enabled={}", digiRealityEnabled);
     }
 
+    public record ManualResults(List<ListingDto> rows, java.time.Instant premiumUntil) {}
+
     @Transactional(readOnly = true)
-    public List<ListingDto> findNewListings(Long telegramUserId) throws IOException {
+    public ManualResults findNewListings(Long telegramUserId) throws IOException {
         UserFilter filter = userFilterRepo.findFullById(telegramUserId)
                 .orElseThrow(() -> new IllegalArgumentException("UserFilter not found: " + telegramUserId));
 
@@ -88,22 +90,21 @@ public class ParserService {
                 ? filterForUser(fetchListingsForFilter(filter), filter)
                 : List.of();
 
-        if (!premiumService.isActive(filter)) {
-            return mainListings;
-        }
+        var main = new ManualResults(mainListings, null);
+        if (!premiumService.isActive(filter)) return main;
+        var search = premiumService.findActiveSearch(telegramUserId).orElse(null);
+        if (search == null) return main;
 
-        return premiumService.findActiveSearch(telegramUserId)
-                .map(search -> {
-                    try {
-                        UserFilter premiumFilter = premiumService.asFilter(filter, search);
-                        List<ListingDto> premiumListings = filterForUser(fetchListingsForFilter(premiumFilter), premiumFilter);
-                        return mergeUnique(premiumListings, mainListings);
-                    } catch (IOException e) {
-                        log.warn("Manual Premium search failed user={}", telegramUserId, e);
-                        return mainListings;
-                    }
-                })
-                .orElse(mainListings);
+        try {
+            UserFilter premiumFilter = premiumService.asFilter(filter, search);
+            List<ListingDto> extra = filterForUser(fetchListingsForFilter(premiumFilter), premiumFilter);
+            if (extra.isEmpty() || !premiumService.isActive(filter)) return main;
+            var merged = mergeUnique(extra, mainListings);
+            return new ManualResults(merged, merged.size() > mainListings.size() ? filter.getPremiumUntil() : null);
+        } catch (IOException e) {
+            log.warn("Manual Premium search failed user={}", telegramUserId, e);
+            return main;
+        }
     }
 
     private List<ListingDto> mergeUnique(List<ListingDto> first, List<ListingDto> second) {

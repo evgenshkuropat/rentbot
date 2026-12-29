@@ -128,6 +128,32 @@ class SchedulerStatisticsTest {
     }
 
     @Test
+    void expiryDuringDeliverySkipsSecondSearchOnlyAndKeepsSharedFlatUnderFreeLimit() throws Exception {
+        var user = user(1);
+        var search = new PremiumSearch();
+        var extra = user(1);
+        var rows = rows();
+        var active = new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(users.findAllActiveFull()).thenReturn(List.of(user));
+        when(premium.isActive(user)).thenAnswer(call -> active.get());
+        when(premium.findActiveSearch(1L)).thenReturn(Optional.of(search));
+        when(premium.asFilter(user, search)).thenReturn(extra);
+        when(parsers.fetchListingsForFilter(user)).thenReturn(rows);
+        when(parsers.filterForScheduler(rows, user, java.util.Set.of())).thenReturn(result(List.of(rows.get(2))));
+        when(parsers.filterForScheduler(rows, extra, java.util.Set.of())).thenReturn(result(rows));
+        when(notifications.sendWithOutcome(eq(user), any(), anyBoolean())).thenAnswer(call -> {
+            active.set(false);
+            return NotificationService.DeliveryOutcome.SENT;
+        });
+        var scheduler = scheduler();
+        scheduler.tick();
+        verify(notifications).sendWithOutcome(user, rows.getFirst(), true);
+        verify(notifications).sendWithOutcome(user, rows.get(2), false);
+        verify(notifications, times(2)).sendWithOutcome(any(), any(), anyBoolean());
+        assertThat(scheduler.getLastRunStats().totalSent()).isEqualTo(2);
+    }
+
+    @Test
     void overlappingPremiumSearchesCountEachFinalListingOnlyOnce() throws Exception {
         UserFilter user = user(1);
         PremiumSearch search = new PremiumSearch();

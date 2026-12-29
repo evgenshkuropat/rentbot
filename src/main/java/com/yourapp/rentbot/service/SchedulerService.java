@@ -228,6 +228,9 @@ public class SchedulerService {
                     log.info("Scheduler: premium-only user={} main search inactive", userId);
                 }
 
+                // Keep main-search eligibility when the two searches overlap.
+                Set<String> mainLinks = new HashSet<>();
+                if (premiumUser) for (ListingDto row : listings) mainLinks.add(row.link());
                 List<ListingDto> premiumMatches = List.of();
                 if (premiumUser) {
                     // The second search may have been stopped during warmup.
@@ -251,7 +254,8 @@ public class SchedulerService {
                                 sentLinks.addAll(notificationService.alreadySentLinks(userId, premiumListings));
                             }
                             ParserService.FilterResult premiumFilterResult = parserService.filterForScheduler(premiumListings, premiumFilter, sentLinks);
-                            premiumMatches = premiumFilterResult.listings();
+                            premiumUser = premiumService.isActive(user);
+                            if (premiumUser) premiumMatches = premiumFilterResult.listings();
                             aggregateBase = aggregateBase.plus(premiumFilterResult.stats().filteredBaseSources());
                             listings = interleaveUnique(premiumMatches, listings);
                             log.info("Scheduler: premium search user={} candidates={}", userId, premiumMatches.size());
@@ -295,6 +299,15 @@ public class SchedulerService {
 
                 for (ListingDto listing : listings) {
                     checkInterrupted();
+                    if (premiumUser && !premiumService.isActive(user)) {
+                        premiumUser = false;
+                        notificationLimit = maxNotificationsPerUserPerCycle;
+                    }
+                    if (!premiumUser && !premiumMatches.isEmpty() && !mainLinks.contains(listing.link())) {
+                        unattemptedInactive++;
+                        userHandledCount++;
+                        continue;
+                    }
                     if (!user.isActive() && !premiumUser) {
                         int remaining = userCandidateCount - userHandledCount;
                         unattemptedInactive += remaining;
