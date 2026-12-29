@@ -307,7 +307,8 @@ public class SrealityParser {
 
             String cardText = extractCardText(linkElement);
             String title = extractHtmlTitle(cardText, link);
-            int price = RentalText.price(cardText);
+            int price = RentalText.monthlyPrice(cardText);
+            if (price < 0) continue;
             String layout = RentalText.layout(title, cardText);
             String locality = extractHtmlLocality(cardText, title, link);
             String photoUrl = extractHtmlPhotoUrl(linkElement);

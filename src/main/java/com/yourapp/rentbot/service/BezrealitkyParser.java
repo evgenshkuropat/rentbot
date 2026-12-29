@@ -107,7 +107,8 @@ public class BezrealitkyParser {
             String title = extractTitle(article);
             String fullText = normalizeWhitespace(article.text());
 
-            int price = RentalText.price(fullText);
+            int price = RentalText.monthlyPrice(fullText);
+            if (price < 0) continue;
             String layout = RentalText.layout(title, fullText);
             String locality = extractLocality(title, fullText);
             String photo = extractPhoto(article);

@@ -8,20 +8,56 @@ import java.util.regex.Pattern;
 final class RentalText {
     private RentalText() {}
 
+    private static final String AMOUNT = "(?:\\d{1,3}(?:[\\s\\p{Z}.]\\d{3})+|\\d{4,9})";
+    private static final String CURRENCY = "(?:Kč|Kc|CZK)(?!\\p{L})";
     static final Pattern PRICE = Pattern.compile(
-            "(?<![\\d.])(\\d{1,3}(?:[\\s\\p{Z}.]\\d{3})+|\\d{4,9})[\\s\\p{Z}]*(?:Kč|Kc|CZK)(?!\\p{L})",
-            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            "(?<![\\d.])(" + AMOUNT + ")[\\s\\p{Z}]*(?:,-\\s*)?(?:" + CURRENCY
+                    + "|\\+\\s*(?:(?:poplatky|služby|sluzby|energie)\\s*:?\\s*)?" + AMOUNT + "\\s*" + CURRENCY + ")",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern EXTRA_COST = Pattern.compile(
+            "(?:\\b(?:kauce|kauci|jistota|jistotu|provize|provizi|poplatky|sluzby|energie|zalohy|zaloha|depozit)"
+                    + "(?: na (?:energie|sluzby))?(?: ve vysi| cini)?\\s*[:=-]?|\\+)\\s*$");
+    private static final Pattern NON_MONTHLY = Pattern.compile(
+            "^\\s*(?:/\\s*|za\\s+|na\\s+)?(?:noc|den|tyden|rok|denne|tydne|rocne|m2|m²)(?![\\p{L}\\p{N}])");
     private static final Pattern ROOM = Pattern.compile(
-            "\\b(spolubydleni|pronajem (?:samostatneho |nepruchoziho )?pokoje|pokoj (?:k pronajmu|v byte)|pronajmu (?:samostatny )?pokoj)\\b|^(?:samostatny |nepruchozi )?pokoj\\b");
+            "\\b(?:pronajem (?:samostatneho |nepruchoziho |zarizeneho )?pokoje|pokoj (?:k pronajmu|v byte)"
+                    + "|(?:pronajmu|nabizim) (?:samostatny |nepruchozi |zarizeny )?pokoj)\\b"
+                    + "|^(?:samostatny |nepruchozi |zarizeny )?pokoj\\b");
+    private static final Pattern SHARED = Pattern.compile("\\bspolubydleni\\b");
+    private static final Pattern UNRELATED = Pattern.compile(
+            "^(?:poptavka\\b|(?:hledam|hledame|shanim|shanime|poptavam|poptavame) (?:si )?(?:byt\\b|pokoj\\b|pronajem\\b|podnajem\\b|bydleni\\b|[1-9]\\s*\\+)"
+                    + "|(?:prodej|prodam|koupim|vymenim)\\b"
+                    + "|(?:(?:pronajem|pronajmu|nabizim k pronajmu) )?(?:garaz(?:e|i|ove stani)?|parkovaci(?:ho)? stani"
+                    + "|kancelar(?:e|skych prostor)?|sklad(?:u)?|(?:nebytovych|komercnich|obchodnich) prostor)\\b)");
     static final Pattern LAYOUT = Pattern.compile(
             "\\b([1-9])\\s*(?:\\+\\s*(kk|[1-9])|kk)\\b", Pattern.CASE_INSENSITIVE);
 
     static int price(String text) {
+        return Math.max(0, monthlyPrice(text));
+    }
+
+    // Unknown prices can be shown with an unlimited budget. Explicit non-monthly rates cannot.
+    static int monthlyPrice(String text) {
         if (text == null) return 0;
-        var match = PRICE.matcher(text);
-        if (!match.find()) return 0;
-        String digits = match.group(1).replaceAll("\\D", "");
-        return digits.length() > 9 ? 0 : Integer.parseInt(digits);
+        String label = normalize(text);
+        var match = PRICE.matcher(label);
+        while (match.find()) {
+            String prefix = label.substring(Math.max(0, match.start() - 64), match.start());
+            if (EXTRA_COST.matcher(prefix).find() && !prefix.matches(".*\\bbez (provize|kauce)\\s*")) continue;
+            if (NON_MONTHLY.matcher(label).region(match.end(), label.length()).find()) return -1;
+            String digits = match.group(1).replaceAll("\\D", "");
+            return digits.length() > 9 ? 0 : Integer.parseInt(digits);
+        }
+        return 0;
+    }
+
+    private static String normalize(String text) {
+        return Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("[\\p{M}\\p{Cf}]+", "")
+                .toLowerCase(Locale.ROOT).replaceAll("[\\p{Z}\\s]+", " ").trim();
+    }
+
+    static boolean unrelatedTitle(String title) {
+        return title != null && UNRELATED.matcher(normalize(title).replaceFirst("^[^a-z0-9]+", "")).find();
     }
 
     static String layout(String title, String body) {
@@ -31,9 +67,10 @@ final class RentalText {
 
     static String layout(String text) {
         if (text == null || text.isBlank()) return null;
-        String label = Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("\\p{M}+", "")
-                .toLowerCase(Locale.ROOT).replaceAll("[\\p{Z}\\s]+", " ").trim();
+        String label = normalize(text);
         if (ROOM.matcher(label).find()) return "ROOM";
+        if (SHARED.matcher(label).find() && !label.matches(".*\\b(?:ne|nikoli|bez) spolubydleni\\b.*")
+                && !label.contains("nejde o spolubydleni") && !label.contains("nejedna se o spolubydleni")) return "ROOM";
         var match = LAYOUT.matcher(label);
         if (match.find()) return match.group(1) + "+" + (match.group(2) == null ? "kk" : match.group(2));
         if (label.contains("garson")) return "1+kk";

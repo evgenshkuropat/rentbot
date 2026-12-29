@@ -102,7 +102,7 @@ public class BazosParser {
         int skippedBlankLink = 0;
         int skippedPrice = 0;
         int skippedLayout = 0;
-        int localityFallbacks = 0;
+        int skippedLocality = 0;
         int pagesWithoutLinks = 0;
         int diagnosticSamples = 0;
 
@@ -166,10 +166,10 @@ public class BazosParser {
                 String layout = RentalText.layout(title, containerText);
                 int price = extractPrice(container);
 
-                String locality = normalizeDisplayLocality(extractLocality(fullText));
-                if (shouldUseRegionLocalityFallback(locality) && region != null && region.getTitle() != null) {
-                    locality = region.getTitle();
-                    localityFallbacks++;
+                String locality = cardLocality(container, fullText);
+                if (locality.isBlank()) {
+                    skippedLocality++;
+                    continue;
                 }
 
                 String photoUrl = extractPhoto(container);
@@ -200,7 +200,7 @@ public class BazosParser {
         }
 
         log.info(
-                "Bazos summary region={} pagesWithoutLinks={} candidateLinks={} accepted={} skippedBlankTitle={} skippedBlankLink={} skippedPrice={} skippedLayout={} localityFallbacks={}",
+                "Bazos summary region={} pagesWithoutLinks={} candidateLinks={} accepted={} skippedBlankTitle={} skippedBlankLink={} skippedPrice={} skippedLayout={} skippedLocality={}",
                 region != null ? region.getTitle() : "default",
                 pagesWithoutLinks,
                 candidateLinks,
@@ -209,7 +209,7 @@ public class BazosParser {
                 skippedBlankLink,
                 skippedPrice,
                 skippedLayout,
-                localityFallbacks
+                skippedLocality
         );
 
         return dedupeByLink(result);
@@ -782,7 +782,19 @@ public class BazosParser {
         return s;
     }
 
-    private boolean shouldUseRegionLocalityFallback(String locality) {
+    String cardLocality(Element container, String text) {
+        // The ZIP-radius query can include neighbouring towns. Never infer the city from the query.
+        Element field = container.selectFirst(".inzeratylok");
+        if (field != null) {
+            String address = field.text().replaceAll("[\\p{Z}\\s]+", " ")
+                    .replaceFirst("\\s*\\b\\d{3}\\s?\\d{2}$", "").trim();
+            if (!address.isBlank()) return address;
+        }
+        String locality = normalizeDisplayLocality(extractLocality(text));
+        return unreliableLocality(locality) ? "" : locality;
+    }
+
+    private boolean unreliableLocality(String locality) {
         if (locality == null || locality.isBlank()) {
             return true;
         }

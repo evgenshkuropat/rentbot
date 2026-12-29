@@ -26,6 +26,29 @@ class ParserServiceSourcesTest {
     @Mock UserFilterRepo users;
     @Mock PremiumService premium;
 
+    @Test void excludesRequestsBeforeTheyCanReplaceRentalOffers() throws Exception {
+        var filter = filter("PRAHA", "Praha");
+        var request = identityRow("want", "Praha 5", "2+kk", "Hledám byt 2+kk");
+        var office = identityRow("office", "Praha 5", "2+kk", "Pronájem kanceláře 2+kk");
+        var flat = identityRow("flat", "Praha 5", "2+kk", "Pronájem bytu 2+kk");
+        when(bazos.fetchForCache(filter.getRegion())).thenReturn(List.of(request, office, flat));
+        var parser = service(false, false);
+        assertThat(parser.fetchListingsForFilter(filter)).containsExactly(flat);
+    }
+
+    @Test void streetNameFragmentsDoNotProveDistrictMembership() {
+        var parser = service(false, false);
+        var filter = filter("PRAHA", "Praha");
+        var group = new com.yourapp.rentbot.domain.RegionGroup();
+        group.setCode("PRAHA_1_3");
+        filter.setRegionGroup(group);
+        var correct = row("A", "Praha - Vinohrady", 15000);
+        var rows = List.of(correct, row("B", "Vinohradyská, Praha", 15000),
+                row("C", "Praha - Žižkovská", 15000));
+        assertThat(parser.filterForUser(rows, filter)).containsExactly(correct);
+        assertThat(parser.filterForScheduler(rows, filter).listings()).containsExactly(correct);
+    }
+
     @Test
     void ownerFormCategoriesMatchOnlyTheRequestedLayoutInBothSearches() {
         var repo = mock(com.yourapp.rentbot.repo.OwnerListingRepo.class);

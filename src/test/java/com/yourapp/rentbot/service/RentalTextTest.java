@@ -9,6 +9,47 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class RentalTextTest {
+    @Test void rentIsNotDepositCommissionOrUtilities() {
+        for (String text : List.of("Kauce 30 000 Kč, nájem 15 000 Kč", "15 000 + 3 000 Kč",
+                "Nájem 15000 + poplatky 3500 Kč", "15 000 + služby 3000 Kč",
+                "Poplatky: 3 500 Kč, nájemné 15000 Kč", "Provize 12.000 Kč, nájem 15 000,- Kč",
+                "Zálohy na energie 4200 Kč, cena 15 000 CZK", "Bez kauce 15 000 Kč")) {
+            assertThat(RentalText.price(text)).as(text).isEqualTo(15000);
+        }
+        for (String text : List.of("Kauce 18000 Kč", "Nájem dohodou + 3500 Kč", "4500 Kč / týden",
+                "3000 Kč za noc", "Pokoj 6000 Kč/den", "10000 Kč/m²")) {
+            assertThat(RentalText.price(text)).as(text).isZero();
+        }
+    }
+
+    @Test void distinguishesWantsCommercialSpaceAndRoomAdsFromFlats() {
+        for (String title : List.of("Hledáme byt 2+kk", "Poptávka po pronájmu 3+1", "Sháním pronájem 1+1",
+                "Pronájem kanceláře 2+kk", "Prodej 2+1", "Pronájem garáže", "Pronájem komerčních prostor")) {
+            assertThat(RentalText.unrelatedTitle(title)).as(title).isTrue();
+        }
+        assertThat(RentalText.unrelatedTitle("Pronájem bytu 2+kk s garáží")).isFalse();
+        assertThat(RentalText.unrelatedTitle("Hledám nájemníka do bytu 2+1")).isFalse();
+        assertThat(RentalText.layout("Nabízím zařízený pokoj, 3+1")).isEqualTo("ROOM");
+        assertThat(RentalText.layout("Byt 3+1, nejde o spolubydlení")).isEqualTo("3+1");
+    }
+
+    @Test void bazosRetainsExplicitNeighbouringCityAndDoesNotInventMissingLocation() {
+        var parser = new BazosParser();
+        var card = Jsoup.parse("<div class=inzeratylok>Starý Kolín<br>281 23</div>");
+        assertThat(parser.cardLocality(card, "10 minut od Kolína")).isEqualTo("Starý Kolín");
+        assertThat(parser.cardLocality(Jsoup.parse(""), "Pronájem bytu 2+1")).isEmpty();
+        assertThat(parser.cardLocality(Jsoup.parse("<div class=inzeratylok>Praha 10<br>100 00</div>"), ""))
+                .isEqualTo("Praha 10");
+    }
+
+    @Test void weeklyRateNeverBecomesAnUnpricedApartment() {
+        var doc = Jsoup.parse("""
+                <article><a href="/nemovitosti-byty-domy/123"><h2>Byt 2+kk, Praha</h2></a>
+                <span>5500 Kč / týden</span></article>
+                """);
+        assertThat(new BezrealitkyParser().parsePage(doc, new HashSet<>())).isEmpty();
+    }
+
     @Test void parsesPriceWithoutJoiningDistrictOrArea() {
         for (String amount : List.of("15 000 Kč", "15000 Kč", "15.000 CZK", "15 000 KČ", "15 000 Kc")) {
             assertThat(RentalText.price("Praha 4 " + amount + " + 3 000 Kč")).isEqualTo(15000);

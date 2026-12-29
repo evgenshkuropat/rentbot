@@ -168,7 +168,11 @@ public class IdnesParser {
             }
 
             String title = extractTitle(card, wholeText);
-            int priceCzk = extractPrice(wholeText);
+            int priceCzk = RentalText.monthlyPrice(wholeText);
+            if (priceCzk < 0) {
+                skippedPrice++;
+                continue;
+            }
             String locality = extractStructuredLocality(card);
             if (!locality.isBlank()) structuredLocalityFilled++;
             else locality = extractLocality(wholeText);
@@ -407,17 +411,7 @@ public class IdnesParser {
     }
 
     private int extractPrice(String text) {
-        Matcher m = PRICE_PATTERN.matcher(normalizeText(text));
-        if (!m.find()) {
-            return 0;
-        }
-
-        String raw = m.group(1).replace(".", "").replaceAll("\\s+", "");
-        try {
-            return Integer.parseInt(raw);
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        return RentalText.price(text);
     }
 
     static boolean isRentalDetailUrl(String url) {

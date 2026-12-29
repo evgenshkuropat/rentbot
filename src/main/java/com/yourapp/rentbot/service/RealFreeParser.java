@@ -14,9 +14,7 @@ import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.time.Duration;
 import java.util.*;
-import java.util.regex.Matcher;
 import java.util.function.LongSupplier;
-import java.util.regex.Pattern;
 
 @Service
 public class RealFreeParser {
@@ -30,8 +28,6 @@ public class RealFreeParser {
     private static final long UNKNOWN_STATUS_TTL_MS = Duration.ofMinutes(2).toMillis();
     private final LongSupplier clock;
     private static final long COOLDOWN_MS = Duration.ofMinutes(15).toMillis();
-    private static final Pattern PRICE = Pattern.compile(
-            "^(\\d{1,3}(?:[ .]\\d{3})+|\\d+)\\s*(?:Kč|CZK)(?!\\p{L})", Pattern.CASE_INSENSITIVE);
     private final Map<String, CacheEntry> cache = new HashMap<>();
     private long blockedUntil;
     private final DetailCache<DetailEntry> detailCache = new DetailCache<>(this::isFresh);
@@ -207,7 +203,7 @@ public class RealFreeParser {
             if (title.isBlank()) { rejectedTitle++; continue; }
             String disposition = extractLayout(title);
             String priceText = text(card, "div.font-bold");
-            int price = price(priceText);
+            int price = RentalText.price(priceText);
             if (price <= 0) {
                 rejectedPrice++;
                 if (firstRejectedPrice.isEmpty()) firstRejectedPrice = "priceText=" + ParserDiagnostics.text(priceText);
@@ -339,15 +335,6 @@ public class RealFreeParser {
 
     private boolean matchesCity(String locality, String city) {
         return CitySearchScope.matches(locality, city);
-    }
-
-    private static int price(String text) {
-        Matcher m = PRICE.matcher(text);
-        if (m.find()) {
-            try { return Integer.parseInt(m.group(1).replace(" ", "").replace(".", "")); }
-            catch (NumberFormatException ignored) { return 0; }
-        }
-        return 0;
     }
 
     private static String text(Element card, String selector) {

@@ -164,6 +164,8 @@ public class ParserService {
         all.addAll(digi);
         all.addAll(bazos);
         all.addAll(realfree);
+        // Reject unrelated ads before a duplicate can displace an actual rental.
+        all.removeIf(row -> row == null || RentalText.unrelatedTitle(row.title()));
         all = dedupeByLink(all);
         int afterDedupeByLink = all.size();
 
@@ -497,9 +499,18 @@ public class ParserService {
                 "bystrc", "bohunice", "stary liskovec", "novy liskovec", "komin", "jundrov", "kohoutovice");
     }
 
+    private static boolean containsPlace(String text, String name) {
+        for (int i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1)) {
+            int end = i + name.length();
+            if ((i == 0 || !Character.isLetterOrDigit(text.charAt(i - 1)))
+                    && (end == text.length() || !Character.isLetterOrDigit(text.charAt(end)))) return true;
+        }
+        return false;
+    }
+
     private boolean containsAny(String value, String... parts) {
         for (String part : parts) {
-            if (value.contains(part)) {
+            if (containsPlace(value, part)) {
                 return true;
             }
         }
@@ -566,56 +577,56 @@ public class ParserService {
         var explicit = PRAHA_DISTRICT.matcher(lower);
         if (explicit.find()) return Integer.parseInt(explicit.group(1));
 
-        if (lower.contains("stare mesto")) return 1;
-        if (lower.contains("nove mesto")) return 1;
-        if (lower.contains("mala strana")) return 1;
-        if (lower.contains("vinohrady")) return 2;
-        if (lower.contains("vysehrad")) return 2;
-        if (lower.contains("zizkov")) return 3;
-        if (lower.contains("jarov")) return 3;
-        if (lower.contains("modrany")) return 4;
-        if (lower.contains("branik")) return 4;
-        if (lower.contains("krc")) return 4;
-        if (lower.contains("michle")) return 4;
-        if (lower.contains("nusle")) return 4;
-        if (lower.contains("podoli")) return 4;
-        if (lower.contains("smichov")) return 5;
-        if (lower.contains("jinonice")) return 5;
-        if (lower.contains("hlubocepy")) return 5;
-        if (lower.contains("zlicin")) return 5;
-        if (lower.contains("dejvice")) return 6;
-        if (lower.contains("bubenec")) return 6;
-        if (lower.contains("ruzyne")) return 6;
-        if (lower.contains("stresovice")) return 6;
-        if (lower.contains("vokovice")) return 6;
-        if (lower.contains("suchdol")) return 6;
-        if (lower.contains("brevnov")) return 6;
-        if (lower.contains("holesovice")) return 7;
-        if (lower.contains("troja")) return 7;
-        if (lower.contains("liben")) return 8;
-        if (lower.contains("karlin")) return 8;
-        if (lower.contains("bohnice")) return 8;
-        if (lower.contains("cimice")) return 8;
-        if (lower.contains("kobylisy")) return 8;
-        if (lower.contains("dablice")) return 8;
-        if (lower.contains("vysocany")) return 9;
-        if (lower.contains("letnany")) return 9;
-        if (lower.contains("prosek")) return 9;
-        if (lower.contains("hloubetin")) return 9;
-        if (lower.contains("hrdlorezy")) return 9;
-        if (lower.contains("vrsovice")) return 10;
-        if (lower.contains("strasnice")) return 10;
-        if (lower.contains("zabehlice")) return 10;
-        if (lower.contains("chodov")) return 11;
-        if (lower.contains("haje")) return 11;
-        if (lower.contains("kamyk")) return 12;
-        if (lower.contains("stodulky")) return 13;
-        if (lower.contains("cerny most")) return 14;
-        if (lower.contains("hostavice")) return 14;
-        if (lower.contains("hostivar")) return 15;
-        if (lower.contains("horni mecholupy")) return 15;
-        if (lower.contains("dolni mecholupy")) return 15;
-        if (lower.contains("mecholupy")) return 15;
+        if (containsPlace(lower, "stare mesto")) return 1;
+        if (containsPlace(lower, "nove mesto")) return 1;
+        if (containsPlace(lower, "mala strana")) return 1;
+        if (containsPlace(lower, "vinohrady")) return 2;
+        if (containsPlace(lower, "vysehrad")) return 2;
+        if (containsPlace(lower, "zizkov")) return 3;
+        if (containsPlace(lower, "jarov")) return 3;
+        if (containsPlace(lower, "modrany")) return 4;
+        if (containsPlace(lower, "branik")) return 4;
+        if (containsPlace(lower, "krc")) return 4;
+        if (containsPlace(lower, "michle")) return 4;
+        if (containsPlace(lower, "nusle")) return 4;
+        if (containsPlace(lower, "podoli")) return 4;
+        if (containsPlace(lower, "smichov")) return 5;
+        if (containsPlace(lower, "jinonice")) return 5;
+        if (containsPlace(lower, "hlubocepy")) return 5;
+        if (containsPlace(lower, "zlicin")) return 5;
+        if (containsPlace(lower, "dejvice")) return 6;
+        if (containsPlace(lower, "bubenec")) return 6;
+        if (containsPlace(lower, "ruzyne")) return 6;
+        if (containsPlace(lower, "stresovice")) return 6;
+        if (containsPlace(lower, "vokovice")) return 6;
+        if (containsPlace(lower, "suchdol")) return 6;
+        if (containsPlace(lower, "brevnov")) return 6;
+        if (containsPlace(lower, "holesovice")) return 7;
+        if (containsPlace(lower, "troja")) return 7;
+        if (containsPlace(lower, "liben")) return 8;
+        if (containsPlace(lower, "karlin")) return 8;
+        if (containsPlace(lower, "bohnice")) return 8;
+        if (containsPlace(lower, "cimice")) return 8;
+        if (containsPlace(lower, "kobylisy")) return 8;
+        if (containsPlace(lower, "dablice")) return 8;
+        if (containsPlace(lower, "vysocany")) return 9;
+        if (containsPlace(lower, "letnany")) return 9;
+        if (containsPlace(lower, "prosek")) return 9;
+        if (containsPlace(lower, "hloubetin")) return 9;
+        if (containsPlace(lower, "hrdlorezy")) return 9;
+        if (containsPlace(lower, "vrsovice")) return 10;
+        if (containsPlace(lower, "strasnice")) return 10;
+        if (containsPlace(lower, "zabehlice")) return 10;
+        if (containsPlace(lower, "chodov")) return 11;
+        if (containsPlace(lower, "haje")) return 11;
+        if (containsPlace(lower, "kamyk")) return 12;
+        if (containsPlace(lower, "stodulky")) return 13;
+        if (containsPlace(lower, "cerny most")) return 14;
+        if (containsPlace(lower, "hostavice")) return 14;
+        if (containsPlace(lower, "hostivar")) return 15;
+        if (containsPlace(lower, "horni mecholupy")) return 15;
+        if (containsPlace(lower, "dolni mecholupy")) return 15;
+        if (containsPlace(lower, "mecholupy")) return 15;
 
         return -1;
     }
