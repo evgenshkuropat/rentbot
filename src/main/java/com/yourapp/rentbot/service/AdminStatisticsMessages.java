@@ -4,8 +4,18 @@ import com.yourapp.rentbot.service.dto.ListingSourceCounts;
 import com.yourapp.rentbot.service.dto.ParserRunStats;
 import com.yourapp.rentbot.service.dto.SchedulerRunStats;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+
 public final class AdminStatisticsMessages {
     private AdminStatisticsMessages() { }
+
+    public static String formatInstant(Instant value) {
+        return value == null ? "—" : DateTimeFormatter.ofPattern("d.M.yyyy HH:mm")
+                .withZone(ZoneId.of("Europe/Prague"))
+                .format(value);
+    }
 
     public static String parsingStats(ParserRunStats parser, SchedulerRunStats cycle) {
         return """

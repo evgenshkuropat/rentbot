@@ -20,7 +20,7 @@ import com.yourapp.rentbot.repo.RegionRepo;
 import com.yourapp.rentbot.repo.SentLogRepo;
 import com.yourapp.rentbot.repo.UserFilterRepo;
 import com.yourapp.rentbot.service.FavoriteService;
-import com.yourapp.rentbot.service.AdminStatisticsMessages;
+import com.yourapp.rentbot.service.AdminStatisticsService;
 import com.yourapp.rentbot.service.ListingCacheService;
 import com.yourapp.rentbot.service.NotificationService;
 import com.yourapp.rentbot.service.OwnerListingService;
@@ -38,7 +38,6 @@ import com.yourapp.rentbot.service.PremiumOfferService;
 import com.yourapp.rentbot.service.PremiumViewService;
 import com.yourapp.rentbot.service.ReactivationMetricsService;
 import com.yourapp.rentbot.service.SearchStatusMetricsService;
-import com.yourapp.rentbot.service.SchedulerService;
 import com.yourapp.rentbot.service.SupportMetricsService;
 import com.yourapp.rentbot.service.dto.ListingDto;
 import com.yourapp.rentbot.ui.Keyboards;
@@ -63,14 +62,11 @@ import org.telegram.telegrambots.meta.api.objects.photo.PhotoSize;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
-import com.yourapp.rentbot.service.dto.ParserRunStats;
-import com.yourapp.rentbot.service.dto.SchedulerRunStats;
 
 import java.io.InputStream;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
+import static com.yourapp.rentbot.service.AdminStatisticsMessages.formatInstant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -89,7 +85,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private final SentLogRepo sentLogRepo;
     private final UserFilterRepo userFilterRepo;
     private final ParserService parserService;
-    private final SchedulerService schedulerService;
+    private final AdminStatisticsService adminStatistics;
     private final NotificationService notificationService;
     private final OwnerListingService ownerListingService;
     private final OwnerListingAdminMessages ownerListingAdminMessages;
@@ -145,7 +141,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             SentLogRepo sentLogRepo,
             UserFilterRepo userFilterRepo,
             ParserService parserService,
-            SchedulerService schedulerService,
+            AdminStatisticsService adminStatistics,
             NotificationService notificationService,
             OwnerListingService ownerListingService,
             OwnerListingAdminMessages ownerListingAdminMessages,
@@ -183,7 +179,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         this.sentLogRepo = sentLogRepo;
         this.userFilterRepo = userFilterRepo;
         this.parserService = parserService;
-        this.schedulerService = schedulerService;
+        this.adminStatistics = adminStatistics;
         this.notificationService = notificationService;
         this.ownerListingService = ownerListingService;
         this.ownerListingAdminMessages = ownerListingAdminMessages;
@@ -507,428 +503,12 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             ownerListingFormHandler.discard(userId);
         }
 
-        if (text.equalsIgnoreCase("/admin")) {
-            cleanupExpiredInteractionCaches();
-
-            if (chatId != adminId) {
+        if (AdminCommand.isAdminText(text)) {
+            if (chatId != adminId || userId != adminId) {
                 send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
                 return;
             }
-
-            long users = userFilterRepo.count();
-            long active = userFilterRepo.countByActiveTrue();
-            long inactive = users - active;
-            long ukrainianUsers = userFilterRepo.countByLanguage(Language.UA);
-            long russianUsers = userFilterRepo.countByLanguage(Language.RU);
-            long czechUsers = userFilterRepo.countByLanguage(Language.CZ);
-            long englishUsers = userFilterRepo.countByLanguage(Language.EN);
-
-            long onboarded = userFilterRepo.countByOnboardedTrue();
-            long notOnboarded = userFilterRepo.countByOnboardedFalse();
-
-            long layoutChosen = userFilterRepo.countByLayoutIsNotNull();
-            long priceChosen = userFilterRepo.countByMaxPriceIsNotNull();
-
-            long layoutRoom = userFilterRepo.countByLayout("ROOM");
-            long layout1 = userFilterRepo.countByLayout("1");
-            long layout2 = userFilterRepo.countByLayout("2");
-            long layout3 = userFilterRepo.countByLayout("3");
-            long layout4 = userFilterRepo.countByLayout("4");
-
-            Double avgMaxPriceValue = userFilterRepo.findAverageMaxPrice();
-            long avgMaxPrice = avgMaxPriceValue != null ? Math.round(avgMaxPriceValue) : 0;
-
-            long cityStep = userFilterRepo.countByStep(FlowStep.CITY);
-            long districtStep = userFilterRepo.countByStep(FlowStep.DISTRICT_GROUP);
-            long layoutStep = userFilterRepo.countByStep(FlowStep.LAYOUT);
-            long priceStep = userFilterRepo.countByStep(FlowStep.MAX_PRICE);
-            long confirmActiveStep = userFilterRepo.countByStepAndActiveTrue(FlowStep.CONFIRM);
-            long confirmStep = userFilterRepo.countByStep(FlowStep.CONFIRM) - confirmActiveStep;
-            long doneStep = confirmActiveStep;
-
-            long favorites = favoriteService.countAll();
-            long approvedOwnerListings = ownerListingService.countApprovedListings();
-            java.time.Instant now = java.time.Instant.now();
-            long sentLast14Days = notificationService.countSentSince(
-                    now.minus(java.time.Duration.ofDays(14))
-            );
-            SupportMetricsService.SupportMetrics supportMetrics = supportMetricsService.since(
-                    now.minus(java.time.Duration.ofDays(14))
-            );
-            ReactivationMetricsService.ReactivationMetrics reactivationMetrics = reactivationMetricsService.since(
-                    now.minus(java.time.Duration.ofDays(30))
-            );
-            SearchStatusMetricsService.SearchStatusMetrics searchStatusMetrics = searchStatusMetricsService.since(
-                    now.minus(java.time.Duration.ofDays(14))
-            );
-            Instant premiumCutoff = now.minus(java.time.Duration.ofDays(30));
-            PremiumMetricsService.PremiumMetrics premiumMetrics = premiumMetricsService.since(
-                    premiumCutoff,
-                    now,
-                    now.plus(java.time.Duration.ofDays(7))
-            );
-
-            int cachedSearchUsers = searchCache.size();
-            int cachedSearchResults = searchCache.values()
-                    .stream()
-                    .mapToInt(page -> page.rows().size())
-                    .sum();
-
-
-            ParserRunStats runStats = parserService.getLastRunStats();
-            SchedulerRunStats schedulerStats = schedulerService.getLastRunStats();
-
-            long updated24h = userFilterRepo.countByUpdatedAtAfter(now.minus(java.time.Duration.ofHours(24)));
-            long updated7d = userFilterRepo.countByUpdatedAtAfter(now.minus(java.time.Duration.ofDays(7)));
-
-            long onboardingConversion = users > 0 ? Math.round((onboarded * 100.0) / users) : 0;
-            long activeConversion = users > 0 ? Math.round((active * 100.0) / users) : 0;
-
-            String stats = """
-📊 Статистика бота
-
-👤 Усього користувачів: %d
-✅ Активних підписок: %d
-⛔ Неактивних: %d
-
-🚀 Пройшли онбординг: %d (%d%%)
-😴 Не пройшли онбординг: %d
-
-🌐 Мова інтерфейсу:
-🇺🇦 Українська: %d
-🇷🇺 Русский: %d
-🇨🇿 Čeština: %d
-🇬🇧 English: %d
-
-🛏 Обрали тип квартири: %d
-💰 Обрали max price: %d
-💵 Середній max price: %d Kč
-
-🚪 Кімната: %d
-🏠 1 кімната: %d
-🏠 2 кімнати: %d
-🏠 3 кімнати: %d
-🏠 4+ кімнати: %d
-
-🧭 STEP CITY: %d
-🧭 STEP DISTRICT_GROUP: %d
-🧭 STEP LAYOUT: %d
-🧭 STEP MAX_PRICE: %d
-🧭 STEP CONFIRM (неактивні): %d
-🧭 CONFIRM + активна підписка: %d
-
-⭐ Усього в обраному: %d
-🏡 Унікальних активних оголошень власників: %d
-📩 Успішно надіслано за останні 14 днів: %d
-
-💙 Підтримка за 14 днів:
-Відкрили екран: %d (%d користувачів)
-Обрали спосіб: Raiffeisen %d · PrivatBank %d · PayPal %d · Revolut %d
-
-🔄 Повернення неактивних за 30 днів:
-Надіслано: %d (%d користувачів)
-Натиснули: %d (%d користувачів)
-Відновили пошук: %d (%d користувачів)
-
-🔎 Статус пошуку за 14 днів:
-Надіслано: %d (%d користувачів)
-Переглянули пошук: %d (%d користувачів)
-Відкрили зміну параметрів: %d (%d користувачів)
-
-💎 Premium за 30 днів
-Екран Premium — %d користувачів · Контекстна пропозиція — %d користувачів / натиснули — %d
-Другий пошук — надіслано екран: %d (%d користувачів) · натиснули: %d (%d користувачів)
-Обрали оплату: %d · Ручні заявки: %d
-Підтверджено: %d · Відхилено: %d
-Активний зараз: %d · Закінчується за 7 днів: %d · Другий пошук налаштовано: %d
-
-🕒 Збережено фільтри за 24 год: %d
-📆 Збережено фільтри за 7 днів: %d
-
-📈 Конверсія в активну підписку: %d%%
-
-🗂 Користувачів у searchCache: %d
-📦 Оголошень у searchCache: %d
-
-%s
-"""
-                    .formatted(
-                            users,
-                            active,
-                            inactive,
-                            onboarded,
-                            onboardingConversion,
-                            notOnboarded,
-                            ukrainianUsers,
-                            russianUsers,
-                            czechUsers,
-                            englishUsers,
-                            layoutChosen,
-                            priceChosen,
-                            avgMaxPrice,
-                            layoutRoom,
-                            layout1,
-                            layout2,
-                            layout3,
-                            layout4,
-                            cityStep,
-                            districtStep,
-                            layoutStep,
-                            priceStep,
-                            confirmStep,
-                            doneStep,
-                            favorites,
-                            approvedOwnerListings,
-                            sentLast14Days,
-                            supportMetrics.opened(),
-                            supportMetrics.uniqueOpenedUsers(),
-                            supportMetrics.raiffeisen(),
-                            supportMetrics.privatBank(),
-                            supportMetrics.paypal(),
-                            supportMetrics.revolut(),
-                            reactivationMetrics.sent(),
-                            reactivationMetrics.uniqueSentUsers(),
-                            reactivationMetrics.clicked(),
-                            reactivationMetrics.uniqueClickedUsers(),
-                            reactivationMetrics.activated(),
-                            reactivationMetrics.uniqueActivatedUsers(),
-                            searchStatusMetrics.sent(),
-                            searchStatusMetrics.uniqueSentUsers(),
-                            searchStatusMetrics.viewed(),
-                            searchStatusMetrics.uniqueViewedUsers(),
-                            searchStatusMetrics.editOpened(),
-                            searchStatusMetrics.uniqueEditOpenedUsers(),
-                            premiumMetrics.opened(),
-                            premiumMetrics.contextualOfferShown(),
-                            premiumMetrics.contextualOfferClicked(),
-                            premiumMetrics.secondSearchOfferShown(),
-                            premiumMetrics.secondSearchOfferShownUsers(),
-                            premiumMetrics.secondSearchOfferClicked(),
-                            premiumMetrics.secondSearchOfferClickedUsers(),
-                            premiumMetrics.paymentMethodSelected(),
-                            premiumMetrics.requestSubmitted(),
-                            premiumMetrics.approved(),
-                            premiumMetrics.rejected(),
-                            premiumMetrics.activeNow(),
-                            premiumMetrics.expiringWithin7Days(),
-                            premiumMetrics.secondSearchConfigured(),
-                            updated24h,
-                            updated7d,
-                            activeConversion,
-                            cachedSearchUsers,
-                            cachedSearchResults,
-
-                            AdminStatisticsMessages.parsingStats(runStats, schedulerStats)
-                    );
-
-            send(chatId, stats, Keyboards.persistentNavKeyboard(lang));
-            String starsReport = premiumMetricsService.starsReport(premiumCutoff, starPayments.paidSince(premiumCutoff));
-            send(chatId, starsReport + "\n\n" + premiumMetricsService.diagnostics() + "\n\n" + deliveryOutcomeStats() + "\n\n" + searchStopFeedbackService.adminStats(), null);
-            return;
-        }
-
-        if (text.toLowerCase().startsWith("/admin_premium_status")) {
-            if (chatId != adminId) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            Long targetUserId = parseAdminIdArgument(text);
-            if (targetUserId == null) {
-                send(chatId,
-                        "Вкажи Telegram ID. Приклад: /admin_premium_status 123456789",
-                        Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            send(chatId, premiumStatusText(targetUserId), Keyboards.persistentNavKeyboard(lang));
-            return;
-        }
-
-        if (text.toLowerCase().startsWith("/admin_sent")) {
-            if (chatId != adminId) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            Long targetUserId = parseAdminIdArgument(text);
-            if (targetUserId == null) {
-                send(chatId,
-                        "Вкажи Telegram ID. Приклад: /admin_sent 123456789",
-                        Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            send(chatId, sentListingsText(targetUserId), Keyboards.persistentNavKeyboard(lang));
-            return;
-        }
-
-        if (text.toLowerCase().startsWith("/admin_premium_payments")) {
-            if (chatId != adminId) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            List<PremiumPaymentRequest> pending = premiumPaymentService.pendingRequests();
-            List<PremiumPaymentRequest> recent = premiumPaymentService.recentRequests();
-            send(chatId, premiumPaymentsText(pending, recent), Keyboards.persistentNavKeyboard(lang));
-            for (PremiumPaymentRequest request : pending) {
-                send(chatId, premiumPaymentRequestText(request), Keyboards.premiumPaymentAdminKeyboard(request.getId()));
-            }
-            return;
-        }
-
-        if (text.equalsIgnoreCase("/admin_health")) {
-            if (chatId != adminId) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-            send(chatId, healthStatusText(), Keyboards.persistentNavKeyboard(lang));
-            return;
-        }
-
-        if (text.toLowerCase().startsWith("/admin_reactivate_inactive")) {
-            if (chatId != adminId) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            int limit = parseAdminLimit(text, 50, 100);
-            ReactivationResult result = sendInactiveReactivationMessages(limit);
-
-            send(chatId,
-                    """
-                    🔄 Inactive-user reactivation finished
-
-                    Candidates checked: %d
-                    Sent: %d
-                    Skipped: %d
-                    Deactivated: %d
-                    Failed: %d
-                    """
-                            .formatted(
-                                    result.checked,
-                                    result.sent,
-                                    result.skipped,
-                                    result.deactivated,
-                                    result.failed
-                            ),
-                    Keyboards.persistentNavKeyboard(lang));
-            return;
-        }
-
-        if (text.toLowerCase().startsWith("/admin_search_status")) {
-            if (chatId != adminId) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            int limit = parseAdminLimit(text, 20, 100);
-            ReactivationResult result = sendSearchStatusMessages(limit);
-            send(chatId,
-                    """
-                    🔎 Search status messages finished
-
-                    Candidates checked: %d
-                    Sent: %d
-                    Skipped (recent listing): %d
-                    Deactivated: %d
-                    Failed: %d
-                    """.formatted(result.checked, result.sent, result.skipped, result.deactivated, result.failed),
-                    Keyboards.persistentNavKeyboard(lang));
-            return;
-        }
-
-        if (text.toLowerCase().startsWith("/admin_reactivate")) {
-            if (chatId != adminId) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            int limit = parseAdminLimit(text, 50, 100);
-            ReactivationResult result = sendReactivationMessages(limit);
-
-            send(chatId,
-                    """
-                    🔄 Reactivation finished
-
-                    Candidates checked: %d
-                    Sent: %d
-                    Skipped: %d
-                    Deactivated: %d
-                    Failed: %d
-                    """
-                            .formatted(
-                                    result.checked,
-                                    result.sent,
-                                    result.skipped,
-                                    result.deactivated,
-                                    result.failed
-                            ),
-                    Keyboards.persistentNavKeyboard(lang));
-            return;
-        }
-
-        if (text.toLowerCase().startsWith("/admin_milestone1500")) {
-            if (chatId != adminId) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            int limit = parseAdminLimit(text, 50, 100);
-            ReactivationResult result = sendMilestone1500Messages(limit);
-
-            send(chatId,
-                    """
-                    🎉 Milestone 1500 finished
-
-                    Candidates checked: %d
-                    Sent: %d
-                    Skipped: %d
-                    Deactivated: %d
-                    Failed: %d
-                    """
-                            .formatted(
-                                    result.checked,
-                                    result.sent,
-                                    result.skipped,
-                                    result.deactivated,
-                                    result.failed
-                            ),
-                    Keyboards.persistentNavKeyboard(lang));
-            return;
-        }
-
-        if (text.toLowerCase().startsWith("/admin_owner_list")) {
-            if (chatId != adminId) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            int limit = parseAdminLimit(text, 10, 50);
-            sendOwnerListingsList(chatId, limit);
-            return;
-        }
-
-        if (text.toLowerCase().startsWith("/admin_owner_view")) {
-            if (chatId != adminId) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            Long listingId = parseAdminIdArgument(text);
-            showOwnerListingById(chatId, listingId, lang);
-            return;
-        }
-
-        if (text.toLowerCase().startsWith("/admin_owner_archive")) {
-            if (chatId != adminId) {
-                send(chatId, msg(userId, "access.denied"), Keyboards.persistentNavKeyboard(lang));
-                return;
-            }
-
-            Long listingId = parseAdminIdArgument(text);
-            archiveOwnerListingById(chatId, listingId, lang);
+            handleAdminCommand(chatId, text, lang);
             return;
         }
 
@@ -2322,31 +1902,44 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         return result;
     }
 
-    private int parseAdminLimit(String text, int defaultLimit, int maxLimit) {
-        String[] parts = text.trim().split("\\s+");
-        if (parts.length < 2) {
-            return defaultLimit;
+    private void handleAdminCommand(long chatId, String text, Language lang) throws TelegramApiException {
+        var keyboard = Keyboards.persistentNavKeyboard(lang);
+        var command = AdminCommand.parse(text);
+        if (command.isEmpty()) {
+            send(chatId, "Перевірте назву команди та аргумент. ID або ліміт має бути одним додатним числом.", keyboard);
+            return;
         }
-
-        try {
-            int parsed = Integer.parseInt(parts[1]);
-            return Math.max(1, Math.min(parsed, maxLimit));
-        } catch (NumberFormatException e) {
-            return defaultLimit;
+        var request = command.get();
+        switch (request.type()) {
+            case ADMIN -> {
+                cleanupExpiredInteractionCaches();
+                int results = searchCache.values().stream().mapToInt(page -> page.rows().size()).sum();
+                var report = adminStatistics.summary(searchCache.size(), results);
+                send(chatId, report.text(), keyboard);
+                send(chatId, adminStatistics.diagnostics(report.premiumCutoff()), null);
+            }
+            case HEALTH -> send(chatId, adminStatistics.healthStatusText(), keyboard);
+            case PREMIUM_STATUS -> send(chatId, premiumStatusText(request.argument()), keyboard);
+            case SENT -> send(chatId, sentListingsText(request.argument()), keyboard);
+            case PREMIUM_PAYMENTS -> {
+                var pending = premiumPaymentService.pendingRequests();
+                send(chatId, premiumPaymentsText(pending, premiumPaymentService.recentRequests()), keyboard);
+                for (PremiumPaymentRequest payment : pending) {
+                    send(chatId, premiumPaymentRequestText(payment), Keyboards.premiumPaymentAdminKeyboard(payment.getId()));
+                }
+            }
+            case OWNER_LIST -> sendOwnerListingsList(chatId, request.limit());
+            case OWNER_VIEW -> showOwnerListingById(chatId, request.argument(), lang);
+            case OWNER_ARCHIVE -> archiveOwnerListingById(chatId, request.argument(), lang);
+            case REACTIVATE_INACTIVE -> send(chatId, sendInactiveReactivationMessages(request.limit())
+                    .summary("🔄 Inactive-user reactivation finished", "Skipped"), keyboard);
+            case SEARCH_STATUS -> send(chatId, sendSearchStatusMessages(request.limit())
+                    .summary("🔎 Search status messages finished", "Skipped (recent listing)"), keyboard);
+            case REACTIVATE -> send(chatId, sendReactivationMessages(request.limit())
+                    .summary("🔄 Reactivation finished", "Skipped"), keyboard);
+            case MILESTONE1500 -> send(chatId, sendMilestone1500Messages(request.limit())
+                    .summary("🎉 Milestone 1500 finished", "Skipped"), keyboard);
         }
-    }
-
-    private Long parseAdminIdArgument(String text) {
-        if (text == null || text.isBlank()) {
-            return null;
-        }
-
-        String digits = text.replaceAll("[^0-9]", "");
-        if (digits.isBlank()) {
-            return null;
-        }
-
-        return parseLongOrNull(digits);
     }
 
     private String sentListingsText(Long telegramUserId) {
@@ -2425,46 +2018,6 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         return text.toString();
     }
 
-    private static String timingSeconds(long millis) {
-        return millis < 0 ? "—" : String.format(java.util.Locale.ROOT, "%.1f с", millis / 1000.0);
-    }
-
-    private String healthStatusText() {
-        SchedulerRunStats scheduler = schedulerService.getLastRunStats();
-        ParserRunStats parser = parserService.getLastRunStats();
-        Instant completedAt = schedulerService.getLastCompletedAt();
-        boolean recent = completedAt != null
-                && java.time.Duration.between(completedAt, Instant.now()).toMinutes() < 20;
-        boolean hasResults = scheduler.aggregateFilteredBase() > 0 && scheduler.aggregateFinal() > 0;
-        Instant failureAt = schedulerService.getLastFailureAt();
-        int pending = notificationService.pendingConfirmations();
-        String status = recent && hasResults && failureAt == null && pending == 0 ? "✅ Норма" : "⚠️ Потребує перевірки";
-
-        return "🩺 Стан бота: " + status
-                + "\nОстанній повний цикл: " + formatInstant(completedAt)
-                + (failureAt == null ? "" : "\n⚠️ Цикл перервано: " + formatInstant(failureAt))
-                + "\nОчікують запису в БД після надсилання: " + pending
-                + "\n\n👥 Оброблено: " + scheduler.usersProcessed()
-                + "\n🔎 Зі співпадіннями: " + scheduler.usersWithMatches()
-                + "\n📤 Нових надіслано: " + scheduler.totalSent()
-                + "\n📦 У фінальній видачі: " + scheduler.aggregateFinal()
-                + "\n🧪 До diversify: " + scheduler.aggregateFilteredBase()
-                + "\n\n⏱ Тривалість циклу: " + timingSeconds(scheduler.timing().cycleMs())
-                + "\nПідготовка Bazoš: " + timingSeconds(scheduler.timing().bazosWarmupMs())
-                + "\nЗбір за регіонами: " + timingSeconds(scheduler.timing().regionsMs())
-                + "\nВід початку циклу до першого надсилання: " + timingSeconds(scheduler.timing().firstSentMs())
-                + "\nВід збору регіону до надсилання (середнє / макс.): "
-                + timingSeconds(scheduler.timing().averageReadyToSentMs()) + " / "
-                + timingSeconds(scheduler.timing().maxReadyToSentMs())
-                + "\n\n📡 Останній парсинг:"
-                + "\nSreality: " + parser.srealityRaw()
-                + "\niDNES: " + parser.idnesRaw()
-                + "\nBezrealitky: " + parser.bezrealitkyRaw()
-                + "\nBazoš: " + parser.bazosRaw()
-                + "\nDigiReality owners: " + parser.digirealityRaw()
-                + "\nRealFree: " + parser.realfreeRaw();
-    }
-
     private String premiumPaymentRequestText(PremiumPaymentRequest request) {
         return "💎 Заявка на Premium #" + request.getId()
                 + "\nКористувач: " + request.getTelegramUserId()
@@ -2490,12 +2043,6 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             case EN -> "💎 Your Premium is already active. Set up your second independent search—for another area, layout, or budget—to use the main Premium benefit.";
             default -> "💎 Ваш Premium уже активний. Налаштуйте другий незалежний пошук — наприклад, для іншого району, планування або бюджету. Так ви отримаєте головну можливість Premium.";
         };
-    }
-
-    private String formatInstant(Instant value) {
-        return value == null ? "—" : DateTimeFormatter.ofPattern("d.M.yyyy HH:mm")
-                .withZone(ZoneId.of("Europe/Prague"))
-                .format(value);
     }
 
     private String yesNo(boolean value) {
@@ -2766,20 +2313,6 @@ Please verify the information yourself — the bot only shares a useful source.
         } else {
             sendPremiumIntro(chatId, userId, lang);
         }
-    }
-
-    private String deliveryOutcomeStats() {
-        var outcomes = schedulerService.getLastDeliveryOutcomes();
-        return "Результати перевірок останнього циклу:"
-                + "\nВже надсилали або зарезервовано: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.ALREADY_SENT, 0)
-                + "\nНедоступні або статус не підтверджено: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.UNAVAILABLE, 0)
-                + "\nНеактивний пошук: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.INACTIVE_USER, 0)
-                + "\nНекоректне посилання: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.INVALID_LINK, 0)
-                + "\nБот заблокований: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.BLOCKED, 0)
-                + "\nВідкладено через ліміт Telegram: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.RATE_LIMITED, 0)
-                + "\nРезультат надсилання невідомий: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.UNCERTAIN, 0)
-                + "\nНадіслано без підтвердження в БД: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.SENT_UNRECORDED, 0)
-                + "\nПомилка надсилання або запису результату: " + outcomes.getOrDefault(NotificationService.DeliveryOutcome.FAILED, 0);
     }
 
     private void askStopReason(long chatId, long userId, Language lang) {
@@ -3220,6 +2753,18 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         private int skipped;
         private int deactivated;
         private int failed;
+
+        String summary(String title, String skippedLabel) {
+            return """
+                    %s
+
+                    Candidates checked: %d
+                    Sent: %d
+                    %s: %d
+                    Deactivated: %d
+                    Failed: %d
+                    """.formatted(title, checked, sent, skippedLabel, skipped, deactivated, failed);
+        }
     }
 
 }

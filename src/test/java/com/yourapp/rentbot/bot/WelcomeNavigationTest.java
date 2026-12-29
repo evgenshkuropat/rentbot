@@ -6,6 +6,7 @@ import com.yourapp.rentbot.flow.FlowStep;
 import com.yourapp.rentbot.i18n.Language;
 import com.yourapp.rentbot.i18n.MessageService;
 import com.yourapp.rentbot.repo.UserFilterRepo;
+import com.yourapp.rentbot.service.AdminStatisticsService;
 import com.yourapp.rentbot.service.ParserService;
 import com.yourapp.rentbot.ui.Keyboards;
 import org.junit.jupiter.api.BeforeEach;
@@ -253,6 +254,30 @@ class WelcomeNavigationTest {
         click("MENU:NEW");
         assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "search.error"));
         assertThat(lastText().getReplyMarkup()).isEqualTo(Keyboards.mainMenuKeyboard(Language.UA));
+    }
+
+    @Test
+    void adminReportSendsSummaryThenDiagnosticsWithSameCutoff() throws Exception {
+        var stats = mock(AdminStatisticsService.class);
+        ReflectionTestUtils.setField(bot, "adminId", USER_ID);
+        ReflectionTestUtils.setField(bot, "adminStatistics", stats);
+        var cutoff = java.time.Instant.EPOCH;
+        when(stats.summary(0, 0)).thenReturn(new AdminStatisticsService.Summary("summary", cutoff));
+        when(stats.diagnostics(cutoff)).thenReturn("diagnostics");
+        sendText("/ADMIN");
+        var sent = ArgumentCaptor.forClass(SendMessage.class);
+        verify(client, times(2)).execute(sent.capture());
+        assertThat(sent.getAllValues()).extracting(SendMessage::getText).containsExactly("summary", "diagnostics");
+        assertThat(sent.getAllValues().getFirst().getReplyMarkup()).isEqualTo(Keyboards.persistentNavKeyboard(Language.UA));
+        assertThat(sent.getValue().getReplyMarkup()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/admin", "/admin_health", "/admin_owner_archive 7", "/admin_reactivate"})
+    void nonAdminCannotRunCommands(String command) throws Exception {
+        ReflectionTestUtils.setField(bot, "adminId", 99L);
+        sendText(command);
+        assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "access.denied"));
     }
 
     private void start() {
