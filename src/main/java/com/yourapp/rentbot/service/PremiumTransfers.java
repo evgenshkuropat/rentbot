@@ -12,12 +12,12 @@ import java.util.Map;
 public class PremiumTransfers {
     private final Map<String, String> destinations = new LinkedHashMap<>();
 
-    public PremiumTransfers(@Value("${premium.bank.enabled:false}") boolean enabled,
-                            @Value("${PREMIUM_RB_ACCOUNT:}") String rb,
+    public PremiumTransfers(@Value("${premium.bank.enabled:${PREMIUM_BANK_ENABLED:true}}") boolean enabled,
+                            @Value("${PREMIUM_RB_ACCOUNT:" + PaymentDestinations.RAIFFEISEN + "}") String rb,
                             @Value("${PREMIUM_CESKA_ACCOUNT:}") String cs,
-                            @Value("${PREMIUM_PRIVATBANK_URL:}") String privat,
-                            @Value("${PREMIUM_PAYPAL_URL:}") String paypal,
-                            @Value("${PREMIUM_REVOLUT_URL:}") String revolut) {
+                            @Value("${PREMIUM_PRIVATBANK_URL:" + PaymentDestinations.PRIVATBANK + "}") String privat,
+                            @Value("${PREMIUM_PAYPAL_URL:" + PaymentDestinations.PAYPAL + "}") String paypal,
+                            @Value("${PREMIUM_REVOLUT_URL:" + PaymentDestinations.REVOLUT + "}") String revolut) {
         if (!enabled) return;
         if (rb.strip().matches("(?:[0-9]{1,6}-)?[0-9]{1,10}/5500")) destinations.put("RAIFFEISEN", rb.strip());
         if (cs.strip().matches("(?:[0-9]{1,6}-)?[0-9]{1,10}/0800")) destinations.put("CESKA_SPORITELNA", cs.strip());
