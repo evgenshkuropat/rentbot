@@ -924,6 +924,18 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             answerCallback(callbackId);
         }
 
+        // Keep the payment button usable when reading the terms or asking for help.
+        String paymentInfo = switch (data) {
+            case "PREMIUM:STARS_HELP" -> premiumViewService.starsHelp(getUserLanguage(userId));
+            case "PREMIUM:TERMS" -> premiumViewService.terms(getUserLanguage(userId));
+            case "PREMIUM:SUPPORT" -> premiumViewService.paymentSupport(getUserLanguage(userId));
+            default -> null;
+        };
+        if (paymentInfo != null) {
+            send(chatId, paymentInfo, null);
+            return;
+        }
+
         boolean premiumEntry = switch (data) {
             case "PREMIUM:REQUEST", "PREMIUM:PAY", "PREMIUM:SEARCH_INFO", "PREMIUM:CONTEXTUAL_OFFER" -> true;
             default -> data.startsWith("PREMIUM:METHOD:");

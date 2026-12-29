@@ -36,13 +36,92 @@ public class PremiumViewService {
     }
 
     public String paymentIntro(Language lang) {
-        String terms = switch (lang) {
-            case RU -> "После оплаты добавим 30 дней к текущему сроку или активируем Premium сразу. Нажимая кнопку, вы принимаете условия /terms.";
-            case UA -> "Після оплати додамо 30 днів до чинного терміну або активуємо Premium одразу. Натискаючи кнопку, ви приймаєте умови /terms.";
-            case CZ -> "Po zaplacení přidáme 30 dní ke stávajícímu období nebo Premium ihned aktivujeme. Stisknutím tlačítka souhlasíte s podmínkami /terms.";
-            case EN -> "Payment adds 30 days to your current plan or activates Premium immediately. By pressing the button you agree to /terms.";
+        String offer = switch (lang) {
+            case UA -> """
+                    💎 Premium · %d ⭐ за 30 днів
+
+                    🔎 Два пошуки одночасно
+                    Наприклад, шукайте однокімнатну квартиру в Празі та двокімнатну в Коліні з різними бюджетами.
+
+                    ⚡ Пріоритетна обробка
+                    У кожному циклі бот спочатку перевіряє пошуки Premium.
+
+                    🏠 До 10 нових оголошень за цикл
+                    У безкоштовному пошуку ліміт — 5.
+
+                    🔑 Спочатку пропозиції від власників
+                    Першими надсилаємо оголошення від підтверджених власників, потім ті, де є ознаки прямої оренди.
+
+                    Разова оплата без автоподовження. Після оплати Premium активується одразу або продовжується на 30 днів.
+                    """;
+            case RU -> """
+                    💎 Premium · %d ⭐ за 30 дней
+
+                    🔎 Два поиска одновременно
+                    Например, ищите однокомнатную квартиру в Праге и двухкомнатную в Колине с разными бюджетами.
+
+                    ⚡ Приоритетная обработка
+                    В каждом цикле бот сначала проверяет поиски Premium.
+
+                    🏠 До 10 новых объявлений за цикл
+                    В бесплатном поиске лимит — 5.
+
+                    🔑 Сначала предложения от собственников
+                    Первыми отправляем объявления от подтверждённых собственников, затем те, где есть признаки прямой аренды.
+
+                    Разовая оплата без автопродления. После оплаты Premium активируется сразу или продлевается на 30 дней.
+                    """;
+            case CZ -> """
+                    💎 Premium · %d ⭐ na 30 dní
+
+                    🔎 Dvě hledání současně
+                    Hledejte třeba malý byt v Praze a dvoupokojový v Kolíně. Pro každé město si nastavíte vlastní rozpočet.
+
+                    ⚡ Přednostní zpracování
+                    V každém cyklu bot nejprve zpracuje hledání uživatelů Premium.
+
+                    🏠 Až 10 nových nabídek za cyklus
+                    Bezplatná verze má limit 5 nabídek.
+
+                    🔑 Přednost mají nabídky od majitelů
+                    Nejprve posíláme nabídky ověřených majitelů, poté ty, které pravděpodobně nabízejí přímý pronájem.
+
+                    Jednorázová platba bez automatického prodloužení. Po zaplacení se Premium ihned aktivuje nebo prodlouží o 30 dní.
+                    """;
+            case EN -> """
+                    💎 Premium · %d ⭐ for 30 days
+
+                    🔎 Two searches at once
+                    Look for a studio in Prague and a two-room flat in Kolín, each with its own budget.
+
+                    ⚡ Priority processing
+                    The bot checks Premium searches first in each cycle.
+
+                    🏠 Up to 10 new listings per cycle
+                    The free plan has a limit of 5.
+
+                    🔑 Owner listings first
+                    We send listings from verified owners first, followed by offers that appear to be direct rentals.
+
+                    One payment, no auto-renewal. Premium starts immediately after payment or extends your current plan by 30 days.
+                    """;
         };
-        return "💎 Zhytlo CZ Premium · " + STARS + " ⭐\n\n" + invoiceDescription(lang) + "\n\n" + terms + "\n/paysupport";
+        String consent = switch (lang) {
+            case UA -> "Натискаючи «Сплатити», ви приймаєте умови /terms.";
+            case RU -> "Нажимая «Оплатить», вы принимаете условия /terms.";
+            case CZ -> "Klepnutím na „Zaplatit“ souhlasíte s podmínkami /terms.";
+            case EN -> "By tapping Pay, you agree to the terms in /terms.";
+        };
+        return offer.formatted(STARS) + "\n" + consent + "\n/paysupport";
+    }
+
+    public String starsHelp(Language lang) {
+        return switch (lang) {
+            case UA -> "⭐ Як поповнити баланс Telegram Stars?\n\nПридбайте зірки в Telegram через App Store або Google Play чи скористайтеся @PremiumBot, якщо він доступний.\n\nПісля поповнення поверніться сюди й натисніть «Сплатити».";
+            case RU -> "⭐ Как пополнить баланс Telegram Stars?\n\nКупите звёзды в Telegram через App Store или Google Play либо воспользуйтесь @PremiumBot, если он доступен.\n\nПосле пополнения вернитесь сюда и нажмите «Оплатить».";
+            case CZ -> "⭐ Jak doplnit Telegram Stars?\n\nHvězdy koupíte v Telegramu přes App Store nebo Google Play. Použít můžete také @PremiumBot, pokud je dostupný.\n\nPoté se sem vraťte a klepněte na „Zaplatit“.";
+            case EN -> "⭐ How do I get Telegram Stars?\n\nBuy Stars in Telegram through the App Store or Google Play, or use @PremiumBot if available.\n\nThen come back here and tap Pay.";
+        };
     }
 
     public String invoiceFailed(Language lang) {

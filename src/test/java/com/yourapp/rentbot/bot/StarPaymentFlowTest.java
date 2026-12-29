@@ -95,6 +95,17 @@ class StarPaymentFlowTest {
         return update;
     }
 
+    @Test void paymentHelpKeepsPayButtonAndDoesNotStartCheckout() throws Exception {
+        var view = new PremiumViewService();
+        for (String action : List.of("STARS_HELP", "TERMS", "SUPPORT")) bot.consume(click("PREMIUM:" + action));
+        var replies = ArgumentCaptor.forClass(SendMessage.class);
+        verify(client, times(3)).execute(replies.capture());
+        assertThat(replies.getAllValues()).extracting(SendMessage::getText).containsExactly(
+                view.starsHelp(Language.RU), view.terms(Language.RU), view.paymentSupport(Language.RU));
+        verify(client, never()).execute(any(org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup.class));
+        verifyNoInteractions(stars, metrics);
+    }
+
     @Test void expiredPremiumSetupRecordsPaymentScreen() {
         ReflectionTestUtils.setField(bot, "premiumService", mock(PremiumService.class));
         bot.consume(click("PREMIUM:SETUP"));

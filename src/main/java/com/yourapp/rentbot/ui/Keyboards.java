@@ -441,8 +441,29 @@ public class Keyboards {
             case CZ -> "Zaplatit";
             case EN -> "Pay";
         };
-        return InlineKeyboardMarkup.builder().keyboard(List.of(new InlineKeyboardRow(
-                button(pay + " " + com.yourapp.rentbot.service.PremiumViewService.STARS + " ⭐", "PREMIUM:STARS")))).build();
+        String stars = switch (lang) {
+            case UA -> "⭐ Як придбати зірки?";
+            case RU -> "⭐ Как купить звёзды?";
+            case CZ -> "⭐ Jak koupit hvězdy?";
+            case EN -> "⭐ How to buy Stars";
+        };
+        String terms = switch (lang) {
+            case UA -> "📄 Умови";
+            case RU -> "📄 Условия";
+            case CZ -> "📄 Podmínky";
+            case EN -> "📄 Terms";
+        };
+        String support = switch (lang) {
+            case UA -> "💬 Допомога з оплатою";
+            case RU -> "💬 Помощь с оплатой";
+            case CZ -> "💬 Pomoc s platbou";
+            case EN -> "💬 Payment help";
+        };
+        return InlineKeyboardMarkup.builder().keyboard(List.of(
+                new InlineKeyboardRow(button(pay + " " + com.yourapp.rentbot.service.PremiumViewService.STARS + " ⭐", "PREMIUM:STARS")),
+                new InlineKeyboardRow(button(stars, "PREMIUM:STARS_HELP")),
+                new InlineKeyboardRow(button(terms, "PREMIUM:TERMS"), button(support, "PREMIUM:SUPPORT"))
+        )).build();
     }
 
     public static InlineKeyboardMarkup premiumPaymentAdminKeyboard(long requestId) {
