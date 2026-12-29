@@ -1065,7 +1065,8 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
-        if (text.equals("🔍 Перевірити нові")
+        if (text.equalsIgnoreCase("/test")
+                || text.equals("🔍 Перевірити нові")
                 || text.equals("🔍 Проверить новые")
                 || text.equals("🔍 Zkontrolovat nové")
                 || text.equals("🔍 Check new")
@@ -1073,58 +1074,8 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 || text.equals("🔍 Новые квартиры")
                 || text.equals("🔍 Nové byty")
                 || text.equals("🔍 New listings")) {
-            try {
-                List<ListingDto> listings = findFreshListings(userId);
-
-                if (listings.isEmpty()) {
-                    send(chatId, msg(userId, "search.test.empty"), Keyboards.persistentNavKeyboard(lang));
-                    return;
-                }
-
-                send(chatId,
-                        msg(userId, "search.found.prefix")
-                                + listings.size()
-                                + msg(userId, "search.found.middle")
-                                + 1
-                                + msg(userId, "search.found.suffix"),
-                        Keyboards.persistentNavKeyboard(lang));
-
-                startPagedSearch(chatId, userId, listings);
-
-            } catch (Exception e) {
-                log.error("Manual listing check failed for user={}", userId, e);
-                send(chatId,
-                        msg(userId, "search.error"),
-                        Keyboards.persistentNavKeyboard(lang));
-            }
-            return;
-        }
-
-        if (text.equalsIgnoreCase("/test")) {
-            try {
-                List<ListingDto> listings = findFreshListings(userId);
-
-                if (listings.isEmpty()) {
-                    send(chatId, msg(userId, "search.test.empty"), Keyboards.persistentNavKeyboard(lang));
-                    return;
-                }
-
-                send(chatId,
-                        msg(userId, "search.found.prefix")
-                                + listings.size()
-                                + msg(userId, "search.found.middle")
-                                + 1
-                                + msg(userId, "search.found.suffix"),
-                        Keyboards.persistentNavKeyboard(lang));
-
-                startPagedSearch(chatId, userId, listings);
-
-            } catch (Exception e) {
-                log.error("Test listing check failed for user={}", userId, e);
-                send(chatId,
-                        msg(userId, "search.error"),
-                        Keyboards.persistentNavKeyboard(lang));
-            }
+            showFreshListings(chatId, userId, lang, Keyboards.persistentNavKeyboard(lang),
+                    "search.test.empty", "search.error");
             return;
         }
 
@@ -1809,28 +1760,8 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             switch (action) {
                 case "NEW" -> {
                     filterEditMode.remove(userId);
-                    try {
-                        List<ListingDto> listings = findFreshListings(userId);
-
-                        if (listings.isEmpty()) {
-                            send(chatId, msg(userId, "search.new.empty"), Keyboards.mainMenuKeyboard(lang));
-                            return;
-                        }
-
-                        send(chatId,
-                                msg(userId, "search.found.prefix")
-                                        + listings.size()
-                                        + msg(userId, "search.found.middle")
-                                        + 1
-                                        + msg(userId, "search.found.suffix"),
-                                Keyboards.mainMenuKeyboard(lang));
-
-                        startPagedSearch(chatId, userId, listings);
-
-                    } catch (Exception e) {
-                        log.error("Main menu listing check failed for user={}", userId, e);
-                        send(chatId, msg(userId, "search.error"), Keyboards.mainMenuKeyboard(lang));
-                    }
+                    showFreshListings(chatId, userId, lang, Keyboards.mainMenuKeyboard(lang),
+                            "search.new.empty", "search.error");
                 }
 
                 case "FILTER" -> showSearches(chatId, f, lang);
@@ -1960,7 +1891,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             fullFilter.setActive(true);
             flowService.save(fullFilter);
             reactivationMetricsService.record(userId, ReactivationEvent.Type.ACTIVATED);
-            send(chatId, reactivationActivatedText(lang), Keyboards.mainMenuKeyboard(lang));
+            send(chatId, BroadcastMessages.reactivationActivatedText(lang), Keyboards.mainMenuKeyboard(lang));
             return;
         }
 
@@ -2234,7 +2165,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
             try {
                 send(user.getTelegramUserId(),
-                        reactivationText(user, userLang),
+                        BroadcastMessages.reactivationText(flowService.pretty(user, userLang), userLang),
                         Keyboards.reactivationKeyboard(userLang));
 
                 user.setReactivationSentAt(now);
@@ -2282,7 +2213,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             Language userLang = user.getLanguage() != null ? user.getLanguage() : Language.UA;
             try {
                 send(user.getTelegramUserId(),
-                        inactiveReactivationText(user, userLang),
+                        BroadcastMessages.inactiveReactivationText(flowService.pretty(user, userLang), userLang),
                         Keyboards.inactiveReactivationKeyboard(userLang));
                 userFilterRepo.markInactiveReminder(user.getTelegramUserId(), now);
                 reactivationMetricsService.record(user.getTelegramUserId(), ReactivationEvent.Type.SENT);
@@ -2327,7 +2258,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             Language userLang = user.getLanguage() != null ? user.getLanguage() : Language.UA;
             try {
                 send(targetUserId,
-                        searchStatusText(user, premiumUser, quietDays, userLang),
+                        BroadcastMessages.searchStatusText(flowService.pretty(user, userLang), premiumUser, quietDays, userLang),
                         Keyboards.searchStatusKeyboard(userLang));
                 userFilterRepo.markSearchStatus(targetUserId, now);
                 searchStatusMetricsService.record(targetUserId, SearchStatusEvent.Type.SENT);
@@ -2366,7 +2297,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
             try {
                 send(user.getTelegramUserId(),
-                        milestone1500Text(userLang),
+                        BroadcastMessages.milestone1500Text(userLang),
                         Keyboards.milestone1500Keyboard(userLang));
 
                 user.setMilestone1500SentAt(now);
@@ -2389,106 +2320,6 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
 
         return result;
-    }
-
-    private String milestone1500Text(Language lang) {
-        return switch (lang) {
-            case RU -> """
-                    🎉 Нас уже 1500 в Zhytlo CZ!
-
-                    Спасибо, что пользуетесь ботом для поиска жилья в Чехии.
-
-                    Если бот помогает вам, поделитесь им с друзьями — возможно, кому-то это тоже сэкономит время.
-
-                    А если хотите поддержать развитие проекта, можно сделать это кнопкой ниже 💙
-                    """;
-            case CZ -> """
-                    🎉 V Zhytlo CZ je nás už 1500!
-
-                    Děkuji, že používáte bot pro hledání bydlení v Česku.
-
-                    Pokud vám bot pomáhá, sdílejte ho s přáteli — možná někomu také ušetří čas.
-
-                    Pokud chcete podpořit rozvoj projektu, můžete to udělat tlačítkem níže 💙
-                    """;
-            case EN -> """
-                    🎉 There are already 1500 of us in Zhytlo CZ!
-
-                    Thank you for using the bot to search for housing in Czechia.
-
-                    If the bot helps you, share it with friends — it may save someone time too.
-
-                    If you want to support the project, you can do it with the button below 💙
-                    """;
-            default -> """
-                    🎉 Нас уже 1500 у Zhytlo CZ!
-
-                    Дякую, що користуєтесь ботом для пошуку житла в Чехії.
-
-                    Якщо бот допомагає вам, поділіться ним з друзями — можливо, комусь це теж зекономить час.
-
-                    А якщо хочете підтримати розвиток проєкту, можете зробити це кнопкою нижче 💙
-                    """;
-        };
-    }
-
-    private String reactivationText(UserFilter user, Language lang) {
-        return switch (lang) {
-            case RU -> "Привет 👋\n\n"
-                    + "Ваш поиск аренды все еще включен. Если вариантов стало мало или фильтр уже неактуален, можно быстро изменить город, район, тип жилья или бюджет.\n\n"
-                    + flowService.pretty(user, lang);
-            case CZ -> "Ahoj 👋\n\n"
-                    + "Vaše hledání nájmu je stále zapnuté. Pokud je nabídek málo nebo filtr už není aktuální, můžete rychle upravit město, oblast, typ bydlení nebo rozpočet.\n\n"
-                    + flowService.pretty(user, lang);
-            case EN -> "Hi 👋\n\n"
-                    + "Your rent search is still active. If there are not enough listings or your filter is outdated, you can quickly update the city, district, housing type, or budget.\n\n"
-                    + flowService.pretty(user, lang);
-            default -> "Привіт 👋\n\n"
-                    + "Ваш пошук оренди все ще увімкнений. Якщо варіантів стало мало або фільтр вже неактуальний, можна швидко змінити місто, район, тип житла або бюджет.\n\n"
-                    + flowService.pretty(user, lang);
-        };
-    }
-
-    private String inactiveReactivationText(UserFilter user, Language lang) {
-        return switch (lang) {
-            case RU -> "Привет 👋\n\nМы сохранили ваш поиск. Нажмите кнопку ниже — и снова будем присылать подходящие объявления. Ничего настраивать заново не нужно.\n\n" + flowService.pretty(user, lang);
-            case CZ -> "Ahoj 👋\n\nVaše hledání jsme uložili. Klepněte na tlačítko níže a znovu vám budeme posílat vhodné nabídky. Nemusíte nic nastavovat znovu.\n\n" + flowService.pretty(user, lang);
-            case EN -> "Hi 👋\n\nWe saved your search. Tap the button below and we will start sending matching listings again. You do not need to set anything up again.\n\n" + flowService.pretty(user, lang);
-            default -> "Привіт 👋\n\nМи зберегли ваш пошук. Натисніть кнопку нижче — і знову надсилатимемо відповідні оголошення. Нічого налаштовувати заново не потрібно.\n\n" + flowService.pretty(user, lang);
-        };
-    }
-
-    private String searchStatusText(UserFilter user, boolean premiumUser, int quietDays, Language lang) {
-        String premiumNote = premiumUser ? switch (lang) {
-            case RU -> "\n\n🏡 Проверенные варианты от владельцев отправлю первыми, как только они появятся.";
-            case CZ -> "\n\n🏡 Ověřené nabídky přímo od majitelů pošlu jako první, jakmile se objeví.";
-            case EN -> "\n\n🏡 I will send verified owner listings first as soon as they appear.";
-            default -> "\n\n🏡 Перевірені варіанти від власників надішлю першими, щойно вони з’являться.";
-        } : "";
-
-        return switch (lang) {
-            case RU -> "🔎 Я продолжаю искать варианты по вашему фильтру.\n\nЗа последние " + quietDays
-                    + (quietDays == 4 ? " дня" : " дней") + " я не отправлял вам новых объявлений. Проверяю Sreality, Bezrealitky, Bazoš и объявления от владельцев. Как только найдётся подходящий вариант — сразу пришлю его."
-                    + premiumNote + "\n\n" + flowService.pretty(user, lang);
-            case CZ -> "🔎 Stále hledám nabídky podle vašeho filtru.\n\nZa posledních " + quietDays
-                    + " dní jsem vám neposlal žádné nové nabídky. Kontroluji Sreality, Bezrealitky, Bazoš a nabídky od majitelů. Jakmile najdu vhodnou nabídku, ihned ji pošlu."
-                    + premiumNote + "\n\n" + flowService.pretty(user, lang);
-            case EN -> "🔎 I am still searching for listings that match your filter.\n\nI haven’t sent you any new listings in the last " + quietDays
-                    + " days. I am checking Sreality, Bezrealitky, Bazoš, and owner listings. As soon as a suitable listing appears, I will send it right away."
-                    + premiumNote + "\n\n" + flowService.pretty(user, lang);
-            default -> "🔎 Я продовжую шукати варіанти за вашим фільтром.\n\nЗа останні " + quietDays
-                    + (quietDays == 4 ? " дні" : " днів") + " я не надсилав вам нових оголошень. Перевіряю Sreality, Bezrealitky, Bazoš та оголошення від власників. Щойно знайду відповідний варіант — одразу надішлю."
-                    + premiumNote + "\n\n" + flowService.pretty(user, lang);
-        };
-    }
-
-    private String reactivationActivatedText(Language lang) {
-        return switch (lang) {
-            case RU -> "✅ Поиск снова включён. Новые подходящие объявления будут приходить автоматически.";
-            case CZ -> "✅ Hledání je znovu zapnuté. Nové vhodné nabídky vám budou chodit automaticky.";
-            case EN -> "✅ Your search is active again. New matching listings will arrive automatically.";
-            default -> "✅ Пошук знову увімкнено. Нові відповідні оголошення приходитимуть автоматично.";
-        };
     }
 
     private int parseAdminLimit(String text, int defaultLimit, int maxLimit) {
@@ -2721,29 +2552,27 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 msg(userId, "subscribe.enabled") + "\n\n" + flowService.pretty(fullFilter, lang),
                 Keyboards.persistentNavKeyboard(lang));
 
+        showFreshListings(chatId, userId, lang, Keyboards.mainMenuKeyboard(lang),
+                "search.new.empty", "notify.fetch.failed");
+    }
+
+    private void showFreshListings(long chatId, long userId, Language lang, ReplyKeyboard keyboard,
+                                   String emptyKey, String errorKey) throws TelegramApiException {
         try {
             List<ListingDto> listings = findFreshListings(userId);
-
             if (listings.isEmpty()) {
-                send(chatId,
-                        msg(userId, "search.new.empty"),
-                        Keyboards.mainMenuKeyboard(lang));
+                send(chatId, messageService.get(lang, emptyKey), keyboard);
                 return;
             }
 
-            send(chatId,
-                    msg(userId, "search.found.prefix")
-                            + listings.size()
-                            + msg(userId, "search.found.middle")
-                            + 1
-                            + msg(userId, "search.found.suffix"),
-                    Keyboards.mainMenuKeyboard(lang));
-
+            String summary = messageService.get(lang, "search.found.prefix") + listings.size()
+                    + messageService.get(lang, "search.found.middle") + 1
+                    + messageService.get(lang, "search.found.suffix");
+            send(chatId, summary, keyboard);
             startPagedSearch(chatId, userId, listings);
-
         } catch (Exception e) {
-            log.error("Manual notification check failed for user={}", userId, e);
-            send(chatId, msg(userId, "notify.fetch.failed"), Keyboards.mainMenuKeyboard(lang));
+            log.error("Manual listing check failed for user={} errorKey={}", userId, errorKey, e);
+            send(chatId, messageService.get(lang, errorKey), keyboard);
         }
     }
 
@@ -2890,15 +2719,6 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                     Ціль на сервер, парсери та розвиток: %d Kč на місяць. Навіть 50 Kč мають значення.
 
                     Найпростіший спосіб — Raiffeisen. Інші варіанти нижче:""".formatted(supportMonthlyGoalCzk);
-        };
-    }
-
-    private String supportPromptText(Language lang) {
-        return switch (lang) {
-            case RU -> "⭐ Вы добавили несколько объявлений в избранное. Если бот помогает с поиском, его можно поддержать любой суммой.";
-            case CZ -> "⭐ Uložili jste několik inzerátů do oblíbených. Pokud vám bot pomáhá s hledáním, můžete jej podpořit libovolnou částkou.";
-            case EN -> "⭐ You saved several listings. If the bot is helping with your search, you can support it with any amount.";
-            default -> "⭐ Ви додали кілька оголошень в обране. Якщо бот допомагає у пошуку, його можна підтримати будь-якою сумою.";
         };
     }
 
@@ -3188,42 +3008,6 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
             log.warn("Could not send winter banner", e);
         }
         send(chatId, prompt, keyboard);
-    }
-
-    private void sendListing(long chatId, long userId, ListingDto l) throws TelegramApiException {
-        Language lang = getUserLanguage(userId);
-
-        ListingCard card = ListingCard.format(l.title(), l.priceCzk(), l.locality(),
-                displaySource(l.source(), lang), "", "", "", lang, l.ownerContact());
-
-        String tokenValue = listingCacheService.put(l);
-        String link = l.link();
-
-        if (hasUsablePhotoUrl(l.photoUrl())) {
-            try {
-                telegramClient.execute(
-                        SendPhoto.builder()
-                                .chatId(chatId)
-                                .photo(new InputFile(l.photoUrl()))
-                                .caption(card.text())
-                                .captionEntities(card.entities())
-                                .replyMarkup(Keyboards.listingKeyboard(tokenValue, link, lang))
-                                .build()
-                );
-                return;
-            } catch (Exception e) {
-                log.warn("Listing photo send failed, falling back to text: link={}", l.link(), e);
-            }
-        }
-
-        telegramClient.execute(
-                SendMessage.builder()
-                        .chatId(chatId)
-                        .text(card.text())
-                        .entities(card.entities())
-                        .replyMarkup(Keyboards.listingKeyboard(tokenValue, link, lang))
-                        .build()
-        );
     }
 
     private void sendFavorite(long chatId, long userId, FavoriteListing fav) throws TelegramApiException {

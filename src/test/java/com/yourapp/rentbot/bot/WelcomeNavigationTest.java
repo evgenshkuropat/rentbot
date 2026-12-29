@@ -10,6 +10,8 @@ import com.yourapp.rentbot.service.ParserService;
 import com.yourapp.rentbot.ui.Keyboards;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -227,11 +229,41 @@ class WelcomeNavigationTest {
         ReflectionTestUtils.invokeMethod(bot, "onCallback", update);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/TEST", "🔍 Перевірити нові", "🔍 Новые квартиры", "🔍 Nové byty", "🔍 Check new"})
+    void manualSearchKeepsPersistentNavigationWhenEmpty(String command) throws Exception {
+        var parser = mock(ParserService.class);
+        ReflectionTestUtils.setField(bot, "parserService", parser);
+        when(parser.findNewListings(USER_ID)).thenReturn(List.of());
+        sendText(command);
+        verify(parser).findNewListings(USER_ID);
+        assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "search.test.empty"));
+        assertThat(lastText().getReplyMarkup()).isEqualTo(Keyboards.persistentNavKeyboard(Language.UA));
+    }
+
+    @Test
+    void menuSearchKeepsInlineNavigationForEmptyResultsAndErrors() throws Exception {
+        var parser = mock(ParserService.class);
+        ReflectionTestUtils.setField(bot, "parserService", parser);
+        ReflectionTestUtils.setField(bot, "filterEditMode", new java.util.HashMap<>());
+        when(parser.findNewListings(USER_ID)).thenReturn(List.of()).thenThrow(new java.io.IOException("offline"));
+        click("MENU:NEW");
+        assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "search.new.empty"));
+        assertThat(lastText().getReplyMarkup()).isEqualTo(Keyboards.mainMenuKeyboard(Language.UA));
+        click("MENU:NEW");
+        assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "search.error"));
+        assertThat(lastText().getReplyMarkup()).isEqualTo(Keyboards.mainMenuKeyboard(Language.UA));
+    }
+
     private void start() {
+        sendText("/start");
+    }
+
+    private void sendText(String command) {
         var message = mock(Message.class);
         when(message.getFrom()).thenReturn(new User(USER_ID, "Test", false));
         when(message.getChatId()).thenReturn(USER_ID);
-        when(message.getText()).thenReturn("/start");
+        when(message.getText()).thenReturn(command);
         var update = new Update();
         update.setMessage(message);
         ReflectionTestUtils.invokeMethod(bot, "onText", update);
