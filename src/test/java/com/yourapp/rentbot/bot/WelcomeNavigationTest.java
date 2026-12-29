@@ -248,6 +248,7 @@ class WelcomeNavigationTest {
     }
 
     private UserFilterRepo prepareMainEdit() throws Exception {
+        ReflectionTestUtils.setField(bot, "stopRequests", new InteractionCache<>(java.time.Duration.ofMinutes(15)));
         var users = mock(UserFilterRepo.class);
         var regions = mock(RegionRepo.class);
         var city = new Region();
@@ -318,11 +319,38 @@ class WelcomeNavigationTest {
         click("EDIT:PRICE");
         assertThat(filter.isActive()).isTrue();
         verify(users, never()).save(any());
-        click("CONFIRM:STOP");
+        click("MENU:STOP");
+        click("STOP:CONFIRM", 2);
         click("MAIN:PRICE:25000", 1);
         assertThat(filter.isActive()).isFalse();
         assertThat(filter.getMaxPrice()).isEqualTo(15000);
-        verify(users, never()).lockForPayment(USER_ID);
+        verify(users).lockForPayment(USER_ID);
+    }
+
+    @Test
+    void stopAndResumeRejectSupersededCancelledAndReplayedActions() throws Exception {
+        var users = prepareMainEdit();
+        click("MENU:STOP");
+        click("MENU:STOP");
+        click("STOP:CONFIRM", 1);
+        click("STOP:CANCEL", 2);
+        click("STOP:CONFIRM", 2);
+        click("CONFIRM:STOP");
+        verify(users, never()).save(any());
+        click("MENU:STOP");
+        click("STOP:CONFIRM", 7);
+        assertThat(filter.isActive()).isFalse();
+        String resume = "SEARCH:RESUME:" + filter.getUpdatedAt();
+        click(resume);
+        assertThat(filter.isActive()).isTrue();
+        click("STOP:CONFIRM", 7);
+        assertThat(filter.isActive()).isTrue();
+        filter.setActive(false);
+        filter.setUpdatedAt(filter.getUpdatedAt().plusSeconds(10));
+        click(resume);
+        click("CONFIRM:SUBSCRIBE");
+        assertThat(filter.isActive()).isFalse();
+        verify(users, times(2)).save(filter);
     }
 
     @Test

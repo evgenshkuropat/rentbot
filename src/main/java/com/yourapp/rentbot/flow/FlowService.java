@@ -57,6 +57,20 @@ public class FlowService {
         save(current);
     }
 
+    @Transactional
+    public boolean changeMainActivity(long userId, boolean active, Instant expectedUpdate) {
+        UserFilter current = repo.lockForPayment(userId).orElseThrow();
+        if (current.isActive() == active || !java.util.Objects.equals(current.getUpdatedAt(), expectedUpdate)) {
+            return false;
+        }
+        if (active && (!current.isOnboarded() || current.getStep() != FlowStep.CONFIRM
+                || current.getRegion() == null || current.getLayout() == null || current.getLayout().isBlank()
+                || current.getMaxPrice() == null || current.getMaxPrice() < 0)) return false;
+        current.setActive(active);
+        save(current);
+        return true;
+    }
+
     public UserFilter reset(long userId) {
         UserFilter f = getOrCreate(userId);
 

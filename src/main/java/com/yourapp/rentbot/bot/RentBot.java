@@ -122,6 +122,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private final AtomicBoolean premiumExpiryReminderAutoRunning = new AtomicBoolean(false);
     private final AtomicBoolean premiumSecondSearchReminderAutoRunning = new AtomicBoolean(false);
 
+    private record StopRequest(long chatId, int messageId, Instant updatedAt) {}
+    private final InteractionCache<StopRequest> stopRequests = new InteractionCache<>(Duration.ofMinutes(15));
+
     private record SearchDraft(long chatId, int messageId, List<String> choices,
                                Region region, RegionGroup group, String layout, Integer quickPrice) {}
     private final InteractionCache<SearchDraft> searchDrafts = new InteractionCache<>(Duration.ofMinutes(30));
@@ -567,14 +570,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 send(chatId, msg(userId, "search.stopped.already"), Keyboards.persistentNavKeyboard(lang));
                 return;
             }
-            send(chatId,
-                    switch (lang) {
-                        case RU -> "Остановить автоматический поиск и уведомления?";
-                        case CZ -> "Zastavit automatické hledání a upozornění?";
-                        case EN -> "Stop automatic search and notifications?";
-                        default -> "Зупинити автоматичний пошук і сповіщення?";
-                    },
-                    Keyboards.stopConfirmationKeyboard(lang));
+            promptStop(chatId, userId, f, lang);
             return;
         }
 
@@ -1066,7 +1062,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         if (data.equals("SEARCH:MAIN")) {
             UserFilter fullFilter = userFilterRepo.findFullById(userId).orElseGet(() -> f);
-            send(chatId, flowService.pretty(fullFilter, lang), Keyboards.filterActionsKeyboard(lang));
+            send(chatId, flowService.pretty(fullFilter, lang), Keyboards.filterActionsKeyboard(lang, resumeAction(fullFilter)));
             return;
         }
 
@@ -1278,25 +1274,27 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
-        if (data.equals("STOP:CONFIRM")) {
-            boolean wasActive = f.isActive();
+        if (data.equals("STOP:CONFIRM") || data.equals("STOP:CANCEL")) {
+            var pending = stopRequests.get(userId);
+            if (pending == null || pending.chatId() != chatId
+                    || pending.messageId() != update.getCallbackQuery().getMessage().getMessageId()) {
+                send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(lang));
+                return;
+            }
+            stopRequests.remove(userId);
+            if (data.equals("STOP:CANCEL")) {
+                send(chatId, flowService.pretty(f, lang), Keyboards.filterActionsKeyboard(lang, resumeAction(f)));
+                return;
+            }
+            if (!flowService.changeMainActivity(userId, false, pending.updatedAt())) {
+                send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(lang));
+                return;
+            }
             filterEditMode.remove(userId);
-            f.setActive(false);
-            flowService.save(f);
-
-            UserFilter fullFilter = userFilterRepo.findFullById(userId)
-                    .orElseGet(() -> f);
-            send(chatId,
-                    msg(userId, "search.stopped") + "\n\n" + flowService.pretty(fullFilter, lang),
-                    Keyboards.persistentNavKeyboard(lang));
-            if (wasActive) askStopReason(chatId, userId, lang);
-            return;
-        }
-
-        if (data.equals("STOP:CANCEL")) {
-            UserFilter fullFilter = userFilterRepo.findFullById(userId)
-                    .orElseGet(() -> f);
-            send(chatId, flowService.pretty(fullFilter, lang), Keyboards.filterActionsKeyboard(lang));
+            UserFilter stopped = userFilterRepo.findFullById(userId).orElseThrow();
+            send(chatId, msg(userId, "search.stopped") + "\n\n" + flowService.pretty(stopped, lang),
+                    Keyboards.filterActionsKeyboard(lang, resumeAction(stopped)));
+            askStopReason(chatId, userId, lang);
             return;
         }
 
@@ -1326,14 +1324,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                         send(chatId, msg(userId, "search.stopped.already"), Keyboards.mainMenuKeyboard(lang));
                         return;
                     }
-                    send(chatId,
-                            switch (lang) {
-                                case RU -> "Остановить автоматический поиск и уведомления?";
-                                case CZ -> "Zastavit automatické hledání a upozornění?";
-                                case EN -> "Stop automatic search and notifications?";
-                                default -> "Зупинити автоматичний пошук і сповіщення?";
-                            },
-                            Keyboards.stopConfirmationKeyboard(lang));
+                    promptStop(chatId, userId, f, lang);
                 }
 
                 default -> send(chatId, msg(userId, "menu.unknown.action"), Keyboards.mainMenuKeyboard(lang));
@@ -1360,7 +1351,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         if (data.equals("STATUS:VIEW")) {
             searchStatusMetricsService.record(userId, SearchStatusEvent.Type.VIEWED);
             UserFilter fullFilter = userFilterRepo.findFullById(userId).orElseGet(() -> f);
-            send(chatId, flowService.pretty(fullFilter, lang), Keyboards.filterActionsKeyboard(lang));
+            send(chatId, flowService.pretty(fullFilter, lang), Keyboards.filterActionsKeyboard(lang, resumeAction(fullFilter)));
             return;
         }
 
@@ -1413,30 +1404,30 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
-        if (data.equals("REACTIVATE:RESUME")) {
-            reactivationMetricsService.record(userId, ReactivationEvent.Type.CLICKED);
-            UserFilter fullFilter = userFilterRepo.findFullById(userId).orElseGet(() -> f);
-            if (!fullFilter.isOnboarded()) {
+        if (data.startsWith("REACTIVATE:RESUME") || data.startsWith("SEARCH:RESUME:")) {
+            boolean reminder = data.startsWith("REACTIVATE:");
+            if (!f.isOnboarded()) {
                 sendWelcome(chatId);
                 return;
             }
-            if (fullFilter.getStep() != FlowStep.CONFIRM) {
-                resumeSetup(chatId, userId, fullFilter, lang);
+            if (f.getStep() != FlowStep.CONFIRM) {
+                resumeSetup(chatId, userId, f, lang);
                 return;
             }
-            if (fullFilter.isActive()) {
-                send(chatId, flowService.pretty(fullFilter, lang), Keyboards.mainMenuKeyboard(lang));
+            String expected = (reminder ? "REACTIVATE:" : "SEARCH:") + "RESUME:" + f.getUpdatedAt();
+            if (f.isActive() || !data.equals(expected)) {
+                send(chatId, flowService.pretty(f, lang), Keyboards.filterActionsKeyboard(lang, resumeAction(f)));
                 return;
             }
-            if (fullFilter.getRegion() == null || fullFilter.getLayout() == null) {
-                fullFilter.setStep(FlowStep.CITY);
-                flowService.save(fullFilter);
-                sendRegionsEntry(chatId, userId, msg(userId, "filter.start"));
+            if (!flowService.changeMainActivity(userId, true, f.getUpdatedAt())) {
+                send(chatId, msg(userId, "button.expired"), Keyboards.filterActionsKeyboard(lang));
                 return;
             }
-            fullFilter.setActive(true);
-            flowService.save(fullFilter);
-            reactivationMetricsService.record(userId, ReactivationEvent.Type.ACTIVATED);
+            filterEditMode.remove(userId);
+            if (reminder) {
+                reactivationMetricsService.record(userId, ReactivationEvent.Type.CLICKED);
+                reactivationMetricsService.record(userId, ReactivationEvent.Type.ACTIVATED);
+            }
             send(chatId, BroadcastMessages.reactivationActivatedText(lang), Keyboards.mainMenuKeyboard(lang));
             return;
         }
@@ -1595,21 +1586,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
-        if (data.equals("CONFIRM:SUBSCRIBE")) {
-            filterEditMode.remove(userId);
-            enableSubscriptionAndSendListings(chatId, userId, f, lang);
-
-            return;
-        }
-
-        if (data.startsWith("CONFIRM:STOP")) {
-            boolean wasActive = f.isActive();
-            filterEditMode.remove(userId);
-            f.setActive(false);
-            flowService.save(f);
-
-            send(chatId, msg(userId, "notifications.disabled"), Keyboards.mainMenuKeyboard(lang));
-            if (wasActive) askStopReason(chatId, userId, lang);
+        if (data.equals("CONFIRM:SUBSCRIBE") || data.startsWith("CONFIRM:STOP")) {
+            // Legacy keyboards have no message or filter version binding.
+            send(chatId, flowService.pretty(f, lang), Keyboards.filterActionsKeyboard(lang, resumeAction(f)));
             return;
         }
 
@@ -1621,7 +1600,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         if (data.startsWith("CONFIRM:SHOW")) {
             UserFilter fullFilter = userFilterRepo.findFullById(userId)
                     .orElseGet(() -> f);
-            send(chatId, flowService.pretty(fullFilter, lang), Keyboards.filterActionsKeyboard(lang));
+            send(chatId, flowService.pretty(fullFilter, lang), Keyboards.filterActionsKeyboard(lang, resumeAction(fullFilter)));
             return;
         }
 
@@ -1660,7 +1639,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
             } catch (TelegramApiException e) {
                 if (isUnreachableTelegramUser(e.getMessage())) {
-                    userFilterRepo.deactivateSearch(user.getTelegramUserId());
+                    userFilterRepo.disableUnreachableSearches(user.getTelegramUserId(), Instant.now());
                     result.deactivated++;
                 } else {
                     result.failed++;
@@ -1699,7 +1678,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             try {
                 send(user.getTelegramUserId(),
                         BroadcastMessages.inactiveReactivationText(flowService.pretty(user, userLang), userLang),
-                        Keyboards.inactiveReactivationKeyboard(userLang));
+                        Keyboards.inactiveReactivationKeyboard(userLang, "REACTIVATE:RESUME:" + user.getUpdatedAt()));
                 userFilterRepo.markInactiveReminder(user.getTelegramUserId(), now);
                 reactivationMetricsService.record(user.getTelegramUserId(), ReactivationEvent.Type.SENT);
                 result.sent++;
@@ -1750,7 +1729,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 result.sent++;
             } catch (TelegramApiException e) {
                 if (isUnreachableTelegramUser(e.getMessage())) {
-                    userFilterRepo.markStatusUnreachable(targetUserId, now);
+                    userFilterRepo.disableUnreachableSearches(targetUserId, now);
                     result.deactivated++;
                 } else {
                     result.failed++;
@@ -1790,7 +1769,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
             } catch (TelegramApiException e) {
                 if (isUnreachableTelegramUser(e.getMessage())) {
-                    userFilterRepo.deactivateSearch(user.getTelegramUserId());
+                    userFilterRepo.disableUnreachableSearches(user.getTelegramUserId(), Instant.now());
                     result.deactivated++;
                 } else {
                     result.failed++;
@@ -2207,6 +2186,22 @@ Please verify the information yourself — the bot only shares a useful source.
         };
     }
 
+    private String resumeAction(UserFilter user) {
+        return !user.isActive() && user.getStep() == FlowStep.CONFIRM ? "SEARCH:RESUME:" + user.getUpdatedAt() : null;
+    }
+
+    private void promptStop(long chatId, long userId, UserFilter user, Language lang) throws TelegramApiException {
+        String text = switch (lang) {
+            case RU -> "Остановить основной поиск? Отдельный Premium-поиск продолжит работать, если настроен.";
+            case CZ -> "Zastavit hlavní hledání? Pokud máte nastavené druhé Premium hledání, zůstane aktivní.";
+            case EN -> "Stop the main search? A separate Premium search will stay active if configured.";
+            default -> "Зупинити основний пошук? Окремий Premium-пошук продовжить працювати, якщо налаштований.";
+        };
+        var sent = telegramClient.execute(SendMessage.builder().chatId(chatId).text(text)
+                .replyMarkup(Keyboards.stopConfirmationKeyboard(lang)).build());
+        stopRequests.put(userId, new StopRequest(chatId, sent.getMessageId(), user.getUpdatedAt()));
+    }
+
     private void startMainEdit(long chatId, long userId, Language lang, UserFilter current, FlowStep step)
             throws TelegramApiException {
         if (current == null || current.getRegion() == null || !hasCompletedSearch(current)) step = FlowStep.CITY;
@@ -2259,7 +2254,7 @@ Please verify the information yourself — the bot only shares a useful source.
         }
         if (data.equals("MAIN:CANCEL")) {
             filterEditMode.remove(userId);
-            if (hasCompletedSearch(user)) send(chatId, flowService.pretty(user, lang), Keyboards.filterActionsKeyboard(lang));
+            if (hasCompletedSearch(user)) send(chatId, flowService.pretty(user, lang), Keyboards.filterActionsKeyboard(lang, resumeAction(user)));
             else resumeSetup(chatId, userId, user, lang);
             return;
         }
@@ -2405,7 +2400,7 @@ Please verify the information yourself — the bot only shares a useful source.
     private void showSearches(long chatId, UserFilter user, Language lang) throws TelegramApiException {
         if (!premiumService.isActive(user)) {
             send(chatId, flowService.pretty(user, lang) + "\n\n" + premiumViewService.secondSearchHint(lang),
-                    Keyboards.freeSearchActionsKeyboard(lang));
+                    Keyboards.freeSearchActionsKeyboard(lang, resumeAction(user)));
             premiumMetricsService.record(user.getTelegramUserId(), PremiumEvent.Type.SECOND_SEARCH_OFFER_SHOWN);
             return;
         }
@@ -2727,6 +2722,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         searchCache.cleanup();
         filterEditMode.cleanup();
         searchDrafts.cleanup();
+        stopRequests.cleanup();
     }
 
     private void sendListingCard(long chatId, long userId, ListingDto l, int index, int total, String pageId) throws TelegramApiException {

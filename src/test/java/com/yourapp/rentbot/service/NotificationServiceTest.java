@@ -32,6 +32,22 @@ class NotificationServiceTest {
     @Mock
     private RealFreeParser realFreeParser;
 
+    @org.junit.jupiter.api.BeforeEach
+    void currentSearch() {
+        org.mockito.Mockito.lenient().when(userFilterRepo.existsByTelegramUserIdAndActiveAndUpdatedAt(
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyBoolean(), any())).thenReturn(true);
+    }
+
+    @Test
+    void stoppedOrEditedDuringCycleDoesNotReserveOrSend() {
+        var user = activeUser(101L);
+        when(userFilterRepo.existsByTelegramUserIdAndActiveAndUpdatedAt(101L, true, null)).thenReturn(false);
+        assertThat(service().sendWithOutcome(user, listing("https://example.test/old"), false))
+                .isEqualTo(NotificationService.DeliveryOutcome.INACTIVE_USER);
+        verify(sentLogRepo, org.mockito.Mockito.never()).saveAndFlush(any());
+        verifyNoInteractions(telegramClient, listingCacheService);
+    }
+
     @Test
     void failedHistoryWriteAfterSuccessfulPhotoDoesNotSendTextAgain() throws Exception {
         var row = photoListing("https://images.example/flat.jpg");

@@ -28,7 +28,7 @@ class PremiumNavigationTest {
         var client = mock(TelegramClient.class);
         var repo = mock(UserFilterRepo.class);
         var flow = mock(FlowService.class);
-        var messages = mock(com.yourapp.rentbot.i18n.MessageService.class);
+        var messages = new com.yourapp.rentbot.i18n.MessageService();
         var feedback = mock(com.yourapp.rentbot.service.SearchStopFeedbackService.class);
         var user = new UserFilter(); user.setTelegramUserId(42L); user.setLanguage(Language.RU); user.setActive(true);
         when(repo.findFullById(42L)).thenReturn(Optional.of(user));
@@ -48,11 +48,19 @@ class PremiumNavigationTest {
         when(callback.getMessage()).thenReturn(message);
         when(callback.getFrom()).thenReturn(new User(42L, "Test", false));
         when(callback.getId()).thenReturn("callback");
-        when(callback.getData()).thenReturn("STOP:CONFIRM");
+        ReflectionTestUtils.setField(bot, "stopRequests", new InteractionCache<>(java.time.Duration.ofMinutes(15)));
+        when(message.getMessageId()).thenReturn(12);
+        when(client.execute(any(SendMessage.class))).thenReturn(message);
+        when(flow.changeMainActivity(42L, false, null)).thenAnswer(call -> {
+            user.setActive(false);
+            return true;
+        });
+        when(callback.getData()).thenReturn("MENU:STOP", "STOP:CONFIRM");
         var update = new Update(); update.setCallbackQuery(callback);
         ReflectionTestUtils.invokeMethod(bot, "onCallback", update);
+        ReflectionTestUtils.invokeMethod(bot, "onCallback", update);
         assertThat(user.isActive()).isFalse();
-        verify(flow).save(user);
+        verify(flow).changeMainActivity(42L, false, null);
         verify(feedback).create(42L);
         verify(feedback, never()).answer(anyLong(), anyString());
         ReflectionTestUtils.invokeMethod(bot, "onCallback", update);

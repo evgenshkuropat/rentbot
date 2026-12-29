@@ -93,6 +93,26 @@ class RepostHistoryTest {
         assertThat(searches.findByActiveTrue()).hasSize(3);
     }
 
+    @Test void blockingBotStopsPremiumOnlyDeliveryWithoutRemovingPaidTermOrSettings() {
+        var at = Instant.parse("2026-12-01T10:00:00Z");
+        var user = new UserFilter();
+        user.setTelegramUserId(55L);
+        user.setActive(false);
+        user.setPremiumUntil(at.plusSeconds(600));
+        users.save(user);
+        var search = new com.yourapp.rentbot.domain.PremiumSearch();
+        search.setTelegramUserId(55L);
+        search.setActive(true);
+        search.setLayout("2");
+        searches.save(search);
+        assertThat(users.findPremiumOnlyFull(at)).hasSize(1);
+        users.disableUnreachableSearches(55L, at);
+        assertThat(users.findPremiumOnlyFull(at)).isEmpty();
+        assertThat(searches.findByActiveTrue()).isEmpty();
+        assertThat(searches.findByTelegramUserId(55L).orElseThrow().getLayout()).isEqualTo("2");
+        assertThat(users.findById(55L).orElseThrow().getPremiumUntil()).isEqualTo(at.plusSeconds(600));
+    }
+
     private final AtomicLong now = new AtomicLong(Instant.parse("2026-12-01T10:00:00Z").toEpochMilli());
 
     @Test void cleanupDeletesOldestConfirmedRowsInBatchesAndKeepsBoundaryAndPending() {
@@ -117,7 +137,7 @@ class RepostHistoryTest {
     private NotificationService service() {
         var cache = mock(ListingCacheService.class);
         when(cache.put(any())).thenReturn("token");
-        return new NotificationService(mock(TelegramClient.class), history, null, cache, null, now::get);
+        return new NotificationService(mock(TelegramClient.class), history, users, cache, null, now::get);
     }
 
     private ListingDto flat(String id, int price, String address, String title) {
@@ -129,6 +149,7 @@ class RepostHistoryTest {
         var user = new UserFilter();
         user.setActive(true);
         user.setTelegramUserId(101L);
+        users.save(user);
         var original = flat("a", 15000, "Praha, Dlouhá 12", "Byt 50 m²");
         var repost = flat("b", 15000, "Dlouha 12, Praha", "Pronájem 50.0 m2");
         assertThat(service().sendIfNotSent(user, original)).isTrue();
@@ -158,6 +179,7 @@ class RepostHistoryTest {
         var user = new UserFilter();
         user.setActive(true);
         user.setTelegramUserId(101L);
+        users.save(user);
         var original = flat("a", 15000, "Praha 10, Dlouhá 12", "Byt 2+kk 50 m²");
         assertThat(service().sendIfNotSent(user, original)).isTrue();
         var repost = flat("b", 15000, "Dlouha 12, Praha-10", "Byt 2kk 50.0 m2");
@@ -191,6 +213,7 @@ class RepostHistoryTest {
         var user = new UserFilter();
         user.setActive(true);
         user.setTelegramUserId(101L);
+        users.save(user);
         var row = flat("a", 15000, "Praha, Dlouhá 12", "Byt 50 m²");
         var pending = new SentLog();
         pending.setTelegramUserId(101L);
@@ -216,6 +239,7 @@ class RepostHistoryTest {
         var user = new UserFilter();
         user.setActive(true);
         user.setTelegramUserId(101L);
+        users.save(user);
         var original = flat("a", 15000, "Praha, Dlouhá 12", "Byt č. A12, 50 m², 2. patro");
         assertThat(service().sendIfNotSent(user, original)).isTrue();
         var copy = flat("b", 15000, "Dlouha 12, Praha", "Patro: 2, číslo bytu A12, 50 m2");

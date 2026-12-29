@@ -102,6 +102,10 @@ public class NotificationService {
         }
 
         if (!isAvailableForDelivery(listing)) return DeliveryOutcome.UNAVAILABLE;
+        // A cycle can run for minutes. Recheck only new deliverable candidates before reserving.
+        if (!userFilterRepo.existsByTelegramUserIdAndActiveAndUpdatedAt(chatId, user.isActive(), user.getUpdatedAt())) {
+            return DeliveryOutcome.INACTIVE_USER;
+        }
 
         Language lang = user.getLanguage() != null ? user.getLanguage() : Language.UA;
 
@@ -314,12 +318,8 @@ public class NotificationService {
     }
 
     private void deactivateUser(UserFilter user, Long chatId) {
-        if (!user.isActive()) {
-            return;
-        }
-
+        userFilterRepo.disableUnreachableSearches(chatId, Instant.now());
         user.setActive(false);
-        userFilterRepo.deactivateSearch(chatId);
         log.info("User blocked bot, subscription disabled: {}", chatId);
     }
 

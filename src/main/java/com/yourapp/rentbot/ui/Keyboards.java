@@ -546,6 +546,10 @@ public class Keyboards {
     }
 
     public static InlineKeyboardMarkup filterActionsKeyboard(Language lang) {
+        return filterActionsKeyboard(lang, null);
+    }
+
+    public static InlineKeyboardMarkup filterActionsKeyboard(Language lang, String resumeAction) {
         InlineKeyboardRow row1 = new InlineKeyboardRow();
         row1.add(button(switch (lang) {
             case RU -> "🔄 Начать поиск заново";
@@ -554,7 +558,8 @@ public class Keyboards {
             default -> "🔄 Почати пошук заново";
         }, "CONFIRM:RESET"));
 
-        row1.add(button(switch (lang) {
+        if (resumeAction != null) row1.add(resumeButton(lang, resumeAction));
+        else row1.add(button(switch (lang) {
             case RU -> "⛔ Остановить";
             case CZ -> "⛔ Zastavit";
             case EN -> "⛔ Stop";
@@ -575,7 +580,11 @@ public class Keyboards {
     }
 
     public static InlineKeyboardMarkup freeSearchActionsKeyboard(Language lang) {
-        List<InlineKeyboardRow> rows = new ArrayList<>(filterActionsKeyboard(lang).getKeyboard());
+        return freeSearchActionsKeyboard(lang, null);
+    }
+
+    public static InlineKeyboardMarkup freeSearchActionsKeyboard(Language lang, String resumeAction) {
+        List<InlineKeyboardRow> rows = new ArrayList<>(filterActionsKeyboard(lang, resumeAction).getKeyboard());
         rows.add(new InlineKeyboardRow(button(switch (lang) {
             case RU -> "💎 Второй поиск — подробнее";
             case CZ -> "💎 Druhé hledání — více informací";
@@ -646,14 +655,20 @@ public class Keyboards {
     }
 
     public static InlineKeyboardMarkup inactiveReactivationKeyboard(Language lang) {
-        InlineKeyboardRow resume = new InlineKeyboardRow(button(switch (lang) {
+        return inactiveReactivationKeyboard(lang, "REACTIVATE:RESUME");
+    }
+
+    public static InlineKeyboardMarkup inactiveReactivationKeyboard(Language lang, String action) {
+        return InlineKeyboardMarkup.builder().keyboard(List.of(new InlineKeyboardRow(resumeButton(lang, action)))).build();
+    }
+
+    private static InlineKeyboardButton resumeButton(Language lang, String action) {
+        return button(switch (lang) {
             case RU -> "▶️ Восстановить мой поиск";
             case CZ -> "▶️ Obnovit moje hledání";
             case EN -> "▶️ Resume my search";
             default -> "▶️ Відновити мій пошук";
-        }, "REACTIVATE:RESUME"));
-
-        return InlineKeyboardMarkup.builder().keyboard(List.of(resume)).build();
+        }, action);
     }
 
     public static InlineKeyboardMarkup milestone1500Keyboard(Language lang) {

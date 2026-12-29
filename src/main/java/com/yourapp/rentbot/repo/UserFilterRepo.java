@@ -106,6 +106,18 @@ public interface UserFilterRepo extends JpaRepository<UserFilter, Long> {
     @Query("update UserFilter u set u.active = false where u.telegramUserId = :id and u.active = true")
     void deactivateSearch(@Param("id") Long id);
 
+    boolean existsByTelegramUserIdAndActiveAndUpdatedAt(Long telegramUserId, boolean active, Instant updatedAt);
+
+    @Modifying
+    @Query("update PremiumSearch s set s.active = false where s.telegramUserId = :id and s.active = true")
+    void disableUnreachablePremiumSearch(@Param("id") Long id);
+
+    @Transactional
+    default void disableUnreachableSearches(Long id, Instant now) {
+        markStatusUnreachable(id, now);
+        disableUnreachablePremiumSearch(id);
+    }
+
     @Transactional
     @Modifying
     @Query("update UserFilter u set u.reactivationSentAt = :now where u.telegramUserId = :id")
@@ -220,7 +232,7 @@ public interface UserFilterRepo extends JpaRepository<UserFilter, Long> {
 
     @Transactional
     @Modifying
-    @Query("update UserFilter u set u.active = false, u.inactiveReactivationSentAt = :now where u.telegramUserId = :id and u.active = true")
+    @Query("update UserFilter u set u.active = false, u.updatedAt = :now, u.inactiveReactivationSentAt = :now where u.telegramUserId = :id")
     void markStatusUnreachable(@Param("id") Long id, @Param("now") Instant now);
 
     long countBySearchStatusSentAtAfter(Instant cutoff);
