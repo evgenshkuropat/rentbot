@@ -24,6 +24,17 @@ class PremiumViewServiceTest {
         }
     }
 
+    @Test void configuredBankMethodsAppearAlongsideStarsInAllLanguages() {
+        var methods = java.util.List.of("RAIFFEISEN", "CESKA_SPORITELNA", "PRIVATBANK", "PAYPAL", "REVOLUT");
+        for (var lang : Language.values()) {
+            var buttons = Keyboards.premiumPaymentMethodsKeyboard(lang, methods, view).getKeyboard();
+            assertThat(buttons.stream().flatMap(java.util.Collection::stream).map(b -> b.getCallbackData()))
+                    .containsExactly("PREMIUM:STARS", "BANK:METHOD:RAIFFEISEN", "BANK:METHOD:CESKA_SPORITELNA",
+                            "BANK:METHOD:PRIVATBANK", "BANK:METHOD:PAYPAL", "BANK:METHOD:REVOLUT",
+                            "PREMIUM:STARS_HELP", "PREMIUM:TERMS", "PREMIUM:SUPPORT");
+        }
+    }
+
     @Test void onlyStarsAreOfferedInAllLanguages() {
         for (var lang : Language.values()) {
             var buttons = Keyboards.premiumPaymentMethodsKeyboard(lang).getKeyboard();

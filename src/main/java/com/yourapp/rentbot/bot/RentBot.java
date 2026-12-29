@@ -1019,7 +1019,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             } catch (TelegramApiException | RuntimeException e) {
                 premiumMetricsService.record(userId, PremiumEvent.Type.STARS_INVOICE_FAILED);
                 log.warn("Stars invoice send failed user={}", userId, e);
-                send(chatId, premiumViewService.invoiceFailed(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
+                send(chatId, premiumViewService.invoiceFailed(lang), Keyboards.premiumPaymentMethodsKeyboard(lang, transferMethods(), premiumViewService));
                 disableInlineKeyboard(update);
                 return;
             }
@@ -2459,7 +2459,7 @@ Please verify the information yourself — the bot only shares a useful source.
     }
 
     private void sendPremiumIntro(long chatId, long userId, Language lang) throws TelegramApiException {
-        send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
+        send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang, transferMethods(), premiumViewService));
         premiumMetricsService.record(userId, PremiumEvent.Type.OPENED);
     }
 

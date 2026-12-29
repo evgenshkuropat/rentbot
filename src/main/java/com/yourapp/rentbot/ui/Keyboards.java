@@ -453,6 +453,11 @@ public class Keyboards {
     }
 
     public static InlineKeyboardMarkup premiumPaymentMethodsKeyboard(Language lang) {
+        return premiumPaymentMethodsKeyboard(lang, List.of(), new com.yourapp.rentbot.service.PremiumViewService());
+    }
+
+    public static InlineKeyboardMarkup premiumPaymentMethodsKeyboard(Language lang, List<String> methods,
+            com.yourapp.rentbot.service.PremiumViewService view) {
         String pay = switch (lang) {
             case RU -> "Оплатить";
             case UA -> "Сплатити";
@@ -477,11 +482,14 @@ public class Keyboards {
             case CZ -> "💬 Pomoc s platbou";
             case EN -> "💬 Payment help";
         };
-        return InlineKeyboardMarkup.builder().keyboard(List.of(
-                new InlineKeyboardRow(button(pay + " " + com.yourapp.rentbot.service.PremiumViewService.STARS + " ⭐", "PREMIUM:STARS")),
-                new InlineKeyboardRow(button(stars, "PREMIUM:STARS_HELP")),
-                new InlineKeyboardRow(button(terms, "PREMIUM:TERMS"), button(support, "PREMIUM:SUPPORT"))
-        )).build();
+        var rows = new ArrayList<InlineKeyboardRow>();
+        rows.add(new InlineKeyboardRow(button(pay + " " + com.yourapp.rentbot.service.PremiumViewService.STARS + " ⭐", "PREMIUM:STARS")));
+        for (String method : methods) {
+            rows.add(new InlineKeyboardRow(button(view.paymentMethodTitle(method) + " · 99 Kč", "BANK:METHOD:" + method)));
+        }
+        rows.add(new InlineKeyboardRow(button(stars, "PREMIUM:STARS_HELP")));
+        rows.add(new InlineKeyboardRow(button(terms, "PREMIUM:TERMS"), button(support, "PREMIUM:SUPPORT")));
+        return InlineKeyboardMarkup.builder().keyboard(rows).build();
     }
 
     public static InlineKeyboardMarkup premiumPaymentAdminKeyboard(long requestId) {
