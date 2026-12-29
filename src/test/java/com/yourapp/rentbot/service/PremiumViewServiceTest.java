@@ -24,6 +24,19 @@ class PremiumViewServiceTest {
         }
     }
 
+    @Test void transfersEnabledByDefaultWithExplicitOptOut() {
+        var runner = new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+                .withUserConfiguration(PremiumTransfers.class)
+                .withPropertyValues("PREMIUM_RB_ACCOUNT=123/5500", "PREMIUM_CESKA_ACCOUNT=123/0800",
+                        "PREMIUM_PRIVATBANK_URL=https://example.org/privat",
+                        "PREMIUM_PAYPAL_URL=https://example.org/paypal",
+                        "PREMIUM_REVOLUT_URL=https://example.org/revolut");
+        runner.run(ctx -> assertThat(ctx.getBean(PremiumTransfers.class).methods())
+                .containsExactly("RAIFFEISEN", "CESKA_SPORITELNA", "PRIVATBANK", "PAYPAL", "REVOLUT"));
+        runner.withPropertyValues("premium.bank.enabled=false")
+                .run(ctx -> assertThat(ctx.getBean(PremiumTransfers.class).methods()).isEmpty());
+    }
+
     @Test void configuredBankMethodsAppearAlongsideStarsInAllLanguages() {
         var methods = java.util.List.of("RAIFFEISEN", "CESKA_SPORITELNA", "PRIVATBANK", "PAYPAL", "REVOLUT");
         for (var lang : Language.values()) {

@@ -8,6 +8,19 @@ import static org.mockito.Mockito.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PremiumEventSchemaUpdaterTest {
+    @Test void upgradesOnlyLegacyPaymentStatusChecks() {
+        var jdbc = mock(JdbcTemplate.class);
+        String old = "status = ANY (ARRAY['PENDING', 'REJECTED', 'APPROVED'])";
+        when(jdbc.queryForList(contains("premium_payment_requests"))).thenReturn(List.of(
+                Map.of("conname", "legacy", "expression", old),
+                Map.of("conname", "updated", "expression", old + " OR status = 'OPEN'"),
+                Map.of("conname", "other", "expression", "length(status) > 0")));
+        new PremiumEventSchemaUpdater(jdbc).run(null);
+        var sql = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(jdbc).execute(sql.capture());
+        assertThat(sql.getValue()).contains("ALTER TABLE premium_payment_requests", "legacy", old, "status = 'OPEN'");
+    }
+
     @Test void extendsOldCheckAndPreservesExistingExpression() {
         var jdbc = mock(JdbcTemplate.class);
         String old = "type IN ('OPENED', 'CONTEXTUAL_OFFER_SHOWN', 'APPROVED')";

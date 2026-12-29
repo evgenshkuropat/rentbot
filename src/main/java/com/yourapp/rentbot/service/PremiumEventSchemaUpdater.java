@@ -44,5 +44,25 @@ public class PremiumEventSchemaUpdater implements ApplicationRunner {
             LoggerFactory.getLogger(getClass()).info("Premium event enum constraint updated constraint={} addedTypes={}",
                     constraint.get("conname"), missingValues);
         }
+        updatePaymentStatus();
+    }
+
+    private void updatePaymentStatus() {
+        var checks = jdbc.queryForList("""
+                select c.conname, pg_get_expr(c.conbin, c.conrelid) as expression
+                from pg_constraint c
+                join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+                where c.conrelid = to_regclass('premium_payment_requests') and c.contype = 'c'
+                  and cardinality(c.conkey) = 1 and a.attname = 'status'
+                """);
+        for (var check : checks) {
+            String old = (String) check.get("expression");
+            if (old == null || old.contains("'OPEN'") || !old.contains("'PENDING'")
+                    || !old.contains("'APPROVED'") || !old.contains("'REJECTED'")
+                    || !(old.contains("= ANY") || old.contains(" IN ("))) continue;
+            String name = "\"" + check.get("conname").toString().replace("\"", "\"\"") + "\"";
+            jdbc.execute("ALTER TABLE premium_payment_requests DROP CONSTRAINT " + name
+                    + ", ADD CONSTRAINT " + name + " CHECK ((" + old + ") OR status = 'OPEN')");
+        }
     }
 }

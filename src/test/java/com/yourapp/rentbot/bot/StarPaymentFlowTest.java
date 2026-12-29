@@ -95,6 +95,29 @@ class StarPaymentFlowTest {
         return update;
     }
 
+    @Test void bankSelectionShowsReferenceAndOnlySubmissionNotifiesAdmin() throws Exception {
+        var payments = mock(PremiumPaymentService.class);
+        ReflectionTestUtils.setField(bot, "premiumPaymentService", payments);
+        ReflectionTestUtils.setField(bot, "adminId", 77L);
+        ReflectionTestUtils.setField(bot, "transfers", new PremiumTransfers(true, "", "123/0800", "", "", ""));
+        var request = new com.yourapp.rentbot.domain.PremiumPaymentRequest();
+        request.setTelegramUserId(42L);
+        request.setPaymentMethod("CESKA_SPORITELNA");
+        ReflectionTestUtils.setField(request, "id", 81L);
+        when(payments.open(42L, "CESKA_SPORITELNA")).thenReturn(Optional.of(request));
+        when(payments.submit(42L, 81L)).thenReturn(Optional.of(request));
+        bot.consume(click("BANK:METHOD:CESKA_SPORITELNA"));
+        verify(client).execute(any(SendMessage.class));
+        bot.consume(click("BANK:PAID:81"));
+        var messages = ArgumentCaptor.forClass(SendMessage.class);
+        verify(client, times(3)).execute(messages.capture());
+        assertThat(messages.getAllValues().getFirst().getText()).contains("123/0800", "VS: 81", "99 Kč");
+        assertThat(messages.getAllValues().get(1).getChatId()).isEqualTo("77");
+        assertThat(messages.getValue().getText()).contains("VS 81");
+        verify(payments, never()).approve(anyLong());
+        verifyNoInteractions(stars);
+    }
+
     @Test void paymentHelpKeepsPayButtonAndDoesNotStartCheckout() throws Exception {
         var view = new PremiumViewService();
         for (String action : List.of("STARS_HELP", "TERMS", "SUPPORT")) bot.consume(click("PREMIUM:" + action));

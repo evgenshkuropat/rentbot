@@ -9,15 +9,16 @@ import java.util.List;
 import java.util.Map;
 
 @Component
+@org.springframework.context.annotation.PropertySource(value = "file:./rentbot-accounts.local.properties", ignoreResourceNotFound = true)
 public class PremiumTransfers {
     private final Map<String, String> destinations = new LinkedHashMap<>();
 
-    public PremiumTransfers(@Value("${premium.bank.enabled:false}") boolean enabled,
-                            @Value("${PREMIUM_RB_ACCOUNT:}") String rb,
-                            @Value("${PREMIUM_CESKA_ACCOUNT:}") String cs,
-                            @Value("${PREMIUM_PRIVATBANK_URL:}") String privat,
-                            @Value("${PREMIUM_PAYPAL_URL:}") String paypal,
-                            @Value("${PREMIUM_REVOLUT_URL:}") String revolut) {
+    public PremiumTransfers(@Value("${premium.bank.enabled:true}") boolean enabled,
+                            @Value("${PREMIUM_RB_ACCOUNT:${bank.5500:}}") String rb,
+                            @Value("${PREMIUM_CESKA_ACCOUNT:${bank.0800:}}") String cs,
+                            @Value("${PREMIUM_PRIVATBANK_URL:${PRIVATBANK:}}") String privat,
+                            @Value("${PREMIUM_PAYPAL_URL:${PAYPAL:}}") String paypal,
+                            @Value("${PREMIUM_REVOLUT_URL:${REVOLUT:}}") String revolut) {
         if (!enabled) return;
         if (rb.strip().matches("(?:[0-9]{1,6}-)?[0-9]{1,10}/5500")) destinations.put("RAIFFEISEN", rb.strip());
         if (cs.strip().matches("(?:[0-9]{1,6}-)?[0-9]{1,10}/0800")) destinations.put("CESKA_SPORITELNA", cs.strip());
