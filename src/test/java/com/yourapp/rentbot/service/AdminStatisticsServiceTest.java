@@ -13,8 +13,10 @@ class AdminStatisticsServiceTest {
     @Test
     void rendersCountsAndDiagnosticsBeforeFirstCompletedCycle() {
         var users = mock(UserFilterRepo.class);
-        when(users.count()).thenReturn(100L);
-        when(users.countByActiveTrue()).thenReturn(42L);
+        var counts = mock(UserFilterRepo.UserStats.class);
+        when(users.userStats(any(), any())).thenReturn(counts);
+        when(counts.getUsers()).thenReturn(100L);
+        when(counts.getActive()).thenReturn(42L);
         var parser = mock(ParserService.class);
         when(parser.getLastRunStats()).thenReturn(ParserRunStats.empty());
         var scheduler = mock(SchedulerService.class);

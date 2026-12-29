@@ -46,10 +46,12 @@ class PremiumServiceTest {
         UserFilter user = user(13L);
         Instant previousExpiry = Instant.now().plus(Duration.ofDays(10));
         user.setPremiumUntil(previousExpiry);
+        user.setPremiumExpiryReminderSentAt(Instant.now());
         when(userFilterRepo.save(any(UserFilter.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         service.activate(user, 30);
 
+        assertThat(user.getPremiumExpiryReminderSentAt()).isNull();
         assertThat(Duration.between(previousExpiry, user.getPremiumUntil()).toDays()).isBetween(29L, 30L);
     }
 

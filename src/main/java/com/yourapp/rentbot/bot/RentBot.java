@@ -338,10 +338,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             int sent = 0;
             for (UserFilter user : users) {
                 try {
-                    Language language = getUserLanguage(user.getTelegramUserId());
+                    Language language = user.getLanguage() == null ? Language.UA : user.getLanguage();
                     send(user.getTelegramUserId(), premiumExpiryReminderText(language, user.getPremiumUntil()), Keyboards.premiumRenewalKeyboard(language));
-                    user.setPremiumExpiryReminderSentAt(now);
-                    userFilterRepo.save(user);
+                    userFilterRepo.markPremiumExpiry(user.getTelegramUserId(), user.getPremiumUntil(), now);
                     sent++;
                 } catch (Exception e) {
                     log.warn("Could not send Premium expiry reminder user={}", user.getTelegramUserId(), e);
@@ -361,12 +360,10 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             List<UserFilter> candidates = userFilterRepo.findPremiumSecondSearchReminderCandidates(now, now.minusSeconds(24 * 60 * 60));
             int sent = 0;
             for (UserFilter user : candidates) {
-                if (premiumService.findActiveSearch(user.getTelegramUserId()).isPresent()) continue;
                 try {
-                    Language language = getUserLanguage(user.getTelegramUserId());
+                    Language language = user.getLanguage() == null ? Language.UA : user.getLanguage();
                     send(user.getTelegramUserId(), premiumSecondSearchReminderText(language), Keyboards.premiumActiveKeyboard(language));
-                    user.setPremiumSecondSearchReminderSentAt(now);
-                    userFilterRepo.save(user);
+                    userFilterRepo.markSecondSearchReminder(user.getTelegramUserId(), user.getPremiumUntil(), now);
                     sent++;
                 } catch (Exception e) {
                     log.warn("Could not send Premium second-search reminder user={}", user.getTelegramUserId(), e);
@@ -1744,14 +1741,12 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                         BroadcastMessages.reactivationText(flowService.pretty(user, userLang), userLang),
                         Keyboards.reactivationKeyboard(userLang));
 
-                user.setReactivationSentAt(now);
-                userFilterRepo.save(user);
+                userFilterRepo.markReactivation(user.getTelegramUserId(), now);
                 result.sent++;
 
             } catch (TelegramApiException e) {
                 if (isUnreachableTelegramUser(e.getMessage())) {
-                    user.setActive(false);
-                    userFilterRepo.save(user);
+                    userFilterRepo.deactivateSearch(user.getTelegramUserId());
                     result.deactivated++;
                 } else {
                     result.failed++;
@@ -1876,14 +1871,12 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                         BroadcastMessages.milestone1500Text(userLang),
                         Keyboards.milestone1500Keyboard(userLang));
 
-                user.setMilestone1500SentAt(now);
-                userFilterRepo.save(user);
+                userFilterRepo.markMilestone(user.getTelegramUserId(), now);
                 result.sent++;
 
             } catch (TelegramApiException e) {
                 if (isUnreachableTelegramUser(e.getMessage())) {
-                    user.setActive(false);
-                    userFilterRepo.save(user);
+                    userFilterRepo.deactivateSearch(user.getTelegramUserId());
                     result.deactivated++;
                 } else {
                     result.failed++;

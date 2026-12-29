@@ -1,8 +1,6 @@
 package com.yourapp.rentbot.repo;
 
 import com.yourapp.rentbot.domain.UserFilter;
-import com.yourapp.rentbot.flow.FlowStep;
-import com.yourapp.rentbot.i18n.Language;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -49,28 +47,90 @@ public interface UserFilterRepo extends JpaRepository<UserFilter, Long> {
     @Query("select u from UserFilter u where u.telegramUserId = :id")
     Optional<UserFilter> lockForPayment(@Param("id") Long id);
 
-    long countByActiveTrue();
+    interface UserStats {
+        long getUsers();
+        long getActive();
+        long getOnboarded();
+        long getUkrainianUsers();
+        long getRussianUsers();
+        long getCzechUsers();
+        long getEnglishUsers();
+        long getLayoutChosen();
+        long getPriceChosen();
+        Double getAveragePrice();
+        long getLayoutRoom();
+        long getLayout1();
+        long getLayout2();
+        long getLayout3();
+        long getLayout4();
+        long getCityStep();
+        long getDistrictStep();
+        long getLayoutStep();
+        long getPriceStep();
+        long getConfirmStep();
+        long getConfirmActiveStep();
+        long getUpdated24h();
+        long getUpdated7d();
+    }
 
-    long countByLanguage(Language language);
+    @Query("""
+        select count(u) as users,
+               count(case when u.active = true then 1 end) as active,
+               count(case when u.onboarded = true then 1 end) as onboarded,
+               count(case when u.language = com.yourapp.rentbot.i18n.Language.UA then 1 end) as ukrainianUsers,
+               count(case when u.language = com.yourapp.rentbot.i18n.Language.RU then 1 end) as russianUsers,
+               count(case when u.language = com.yourapp.rentbot.i18n.Language.CZ then 1 end) as czechUsers,
+               count(case when u.language = com.yourapp.rentbot.i18n.Language.EN then 1 end) as englishUsers,
+               count(u.layout) as layoutChosen,
+               count(u.maxPrice) as priceChosen,
+               avg(u.maxPrice) as averagePrice,
+               count(case when u.layout = 'ROOM' then 1 end) as layoutRoom,
+               count(case when u.layout = '1' then 1 end) as layout1,
+               count(case when u.layout = '2' then 1 end) as layout2,
+               count(case when u.layout = '3' then 1 end) as layout3,
+               count(case when u.layout = '4' then 1 end) as layout4,
+               count(case when u.step = com.yourapp.rentbot.flow.FlowStep.CITY then 1 end) as cityStep,
+               count(case when u.step = com.yourapp.rentbot.flow.FlowStep.DISTRICT_GROUP then 1 end) as districtStep,
+               count(case when u.step = com.yourapp.rentbot.flow.FlowStep.LAYOUT then 1 end) as layoutStep,
+               count(case when u.step = com.yourapp.rentbot.flow.FlowStep.MAX_PRICE then 1 end) as priceStep,
+               count(case when u.step = com.yourapp.rentbot.flow.FlowStep.CONFIRM then 1 end) as confirmStep,
+               count(case when u.step = com.yourapp.rentbot.flow.FlowStep.CONFIRM and u.active = true then 1 end) as confirmActiveStep,
+               count(case when u.updatedAt > :dayAgo then 1 end) as updated24h,
+               count(case when u.updatedAt > :weekAgo then 1 end) as updated7d
+        from UserFilter u
+    """)
+    UserStats userStats(@Param("dayAgo") Instant dayAgo, @Param("weekAgo") Instant weekAgo);
 
-    long countByOnboardedTrue();
+    @Transactional
+    @Modifying
+    @Query("update UserFilter u set u.active = false where u.telegramUserId = :id and u.active = true")
+    void deactivateSearch(@Param("id") Long id);
 
-    long countByOnboardedFalse();
+    @Transactional
+    @Modifying
+    @Query("update UserFilter u set u.reactivationSentAt = :now where u.telegramUserId = :id")
+    void markReactivation(@Param("id") Long id, @Param("now") Instant now);
 
-    long countByLayoutIsNotNull();
+    @Transactional
+    @Modifying
+    @Query("update UserFilter u set u.milestone1500SentAt = :now where u.telegramUserId = :id")
+    void markMilestone(@Param("id") Long id, @Param("now") Instant now);
 
-    long countByMaxPriceIsNotNull();
+    @Transactional
+    @Modifying
+    @Query("""
+        update UserFilter u set u.premiumExpiryReminderSentAt = :now
+        where u.telegramUserId = :id and u.premiumUntil = :until
+    """)
+    void markPremiumExpiry(@Param("id") Long id, @Param("until") Instant until, @Param("now") Instant now);
 
-    long countByLayout(String layout);
-
-    long countByStep(FlowStep step);
-
-    long countByStepAndActiveTrue(FlowStep step);
-
-    long countByUpdatedAtAfter(Instant instant);
-
-    @Query("select avg(uf.maxPrice) from UserFilter uf where uf.maxPrice is not null")
-    Double findAverageMaxPrice();
+    @Transactional
+    @Modifying
+    @Query("""
+        update UserFilter u set u.premiumSecondSearchReminderSentAt = :now
+        where u.telegramUserId = :id and u.premiumUntil = :until
+    """)
+    void markSecondSearchReminder(@Param("id") Long id, @Param("until") Instant until, @Param("now") Instant now);
 
     @Query("""
         select uf
@@ -174,6 +234,8 @@ public interface UserFilterRepo extends JpaRepository<UserFilter, Long> {
         where uf.premiumUntil > :now
           and (uf.premiumActivatedAt is null or uf.premiumActivatedAt <= :activatedBefore)
           and uf.premiumSecondSearchReminderSentAt is null
+          and not exists (select s.id from PremiumSearch s
+                          where s.telegramUserId = uf.telegramUserId and s.active = true)
         order by uf.premiumActivatedAt asc
     """)
     List<UserFilter> findPremiumSecondSearchReminderCandidates(@Param("now") Instant now,
@@ -184,7 +246,7 @@ public interface UserFilterRepo extends JpaRepository<UserFilter, Long> {
         from UserFilter uf
         where uf.premiumUntil > :from
           and uf.premiumUntil <= :to
-          and (uf.premiumExpiryReminderSentAt is null or uf.premiumExpiryReminderSentAt < uf.premiumUntil)
+          and (uf.premiumExpiryReminderSentAt is null or uf.premiumExpiryReminderSentAt < uf.premiumActivatedAt)
         order by uf.premiumUntil asc
     """)
     List<UserFilter> findPremiumExpiryReminderCandidates(@Param("from") Instant from, @Param("to") Instant to);

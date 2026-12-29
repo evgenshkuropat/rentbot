@@ -1,7 +1,5 @@
 package com.yourapp.rentbot.service;
 
-import com.yourapp.rentbot.flow.FlowStep;
-import com.yourapp.rentbot.i18n.Language;
 import com.yourapp.rentbot.repo.UserFilterRepo;
 import com.yourapp.rentbot.service.dto.ParserRunStats;
 import com.yourapp.rentbot.service.dto.SchedulerRunStats;
@@ -56,40 +54,17 @@ public class AdminStatisticsService {
     }
 
     public Summary summary(int cachedSearchUsers, int cachedSearchResults) {
-        long users = userFilterRepo.count();
-        long active = userFilterRepo.countByActiveTrue();
-        long inactive = users - active;
-        long ukrainianUsers = userFilterRepo.countByLanguage(Language.UA);
-        long russianUsers = userFilterRepo.countByLanguage(Language.RU);
-        long czechUsers = userFilterRepo.countByLanguage(Language.CZ);
-        long englishUsers = userFilterRepo.countByLanguage(Language.EN);
-
-        long onboarded = userFilterRepo.countByOnboardedTrue();
-        long notOnboarded = userFilterRepo.countByOnboardedFalse();
-
-        long layoutChosen = userFilterRepo.countByLayoutIsNotNull();
-        long priceChosen = userFilterRepo.countByMaxPriceIsNotNull();
-
-        long layoutRoom = userFilterRepo.countByLayout("ROOM");
-        long layout1 = userFilterRepo.countByLayout("1");
-        long layout2 = userFilterRepo.countByLayout("2");
-        long layout3 = userFilterRepo.countByLayout("3");
-        long layout4 = userFilterRepo.countByLayout("4");
-
-        Double avgMaxPriceValue = userFilterRepo.findAverageMaxPrice();
-        long avgMaxPrice = avgMaxPriceValue != null ? Math.round(avgMaxPriceValue) : 0;
-
-        long cityStep = userFilterRepo.countByStep(FlowStep.CITY);
-        long districtStep = userFilterRepo.countByStep(FlowStep.DISTRICT_GROUP);
-        long layoutStep = userFilterRepo.countByStep(FlowStep.LAYOUT);
-        long priceStep = userFilterRepo.countByStep(FlowStep.MAX_PRICE);
-        long confirmActiveStep = userFilterRepo.countByStepAndActiveTrue(FlowStep.CONFIRM);
-        long confirmStep = userFilterRepo.countByStep(FlowStep.CONFIRM) - confirmActiveStep;
-        long doneStep = confirmActiveStep;
+        Instant now = Instant.now();
+        var counts = userFilterRepo.userStats(now.minus(java.time.Duration.ofHours(24)),
+                now.minus(java.time.Duration.ofDays(7)));
+        long users = counts.getUsers();
+        long active = counts.getActive();
+        long onboarded = counts.getOnboarded();
+        Double average = counts.getAveragePrice();
+        long avgMaxPrice = average == null ? 0 : Math.round(average);
 
         long favorites = favoriteService.countAll();
         long approvedOwnerListings = ownerListingService.countApprovedListings();
-        Instant now = Instant.now();
         long sentLast14Days = notificationService.countSentSince(
                 now.minus(java.time.Duration.ofDays(14))
         );
@@ -111,9 +86,6 @@ public class AdminStatisticsService {
 
         ParserRunStats runStats = parserService.getLastRunStats();
         SchedulerRunStats schedulerStats = schedulerService.getLastRunStats();
-
-        long updated24h = userFilterRepo.countByUpdatedAtAfter(now.minus(java.time.Duration.ofHours(24)));
-        long updated7d = userFilterRepo.countByUpdatedAtAfter(now.minus(java.time.Duration.ofDays(7)));
 
         long onboardingConversion = users > 0 ? Math.round((onboarded * 100.0) / users) : 0;
         long activeConversion = users > 0 ? Math.round((active * 100.0) / users) : 0;
@@ -189,28 +161,28 @@ public class AdminStatisticsService {
                 .formatted(
                         users,
                         active,
-                        inactive,
+                        users - active,
                         onboarded,
                         onboardingConversion,
-                        notOnboarded,
-                        ukrainianUsers,
-                        russianUsers,
-                        czechUsers,
-                        englishUsers,
-                        layoutChosen,
-                        priceChosen,
+                        users - onboarded,
+                        counts.getUkrainianUsers(),
+                        counts.getRussianUsers(),
+                        counts.getCzechUsers(),
+                        counts.getEnglishUsers(),
+                        counts.getLayoutChosen(),
+                        counts.getPriceChosen(),
                         avgMaxPrice,
-                        layoutRoom,
-                        layout1,
-                        layout2,
-                        layout3,
-                        layout4,
-                        cityStep,
-                        districtStep,
-                        layoutStep,
-                        priceStep,
-                        confirmStep,
-                        doneStep,
+                        counts.getLayoutRoom(),
+                        counts.getLayout1(),
+                        counts.getLayout2(),
+                        counts.getLayout3(),
+                        counts.getLayout4(),
+                        counts.getCityStep(),
+                        counts.getDistrictStep(),
+                        counts.getLayoutStep(),
+                        counts.getPriceStep(),
+                        counts.getConfirmStep() - counts.getConfirmActiveStep(),
+                        counts.getConfirmActiveStep(),
                         favorites,
                         approvedOwnerListings,
                         sentLast14Days,
@@ -246,8 +218,8 @@ public class AdminStatisticsService {
                         premiumMetrics.activeNow(),
                         premiumMetrics.expiringWithin7Days(),
                         premiumMetrics.secondSearchConfigured(),
-                        updated24h,
-                        updated7d,
+                        counts.getUpdated24h(),
+                        counts.getUpdated7d(),
                         activeConversion,
                         cachedSearchUsers,
                         cachedSearchResults,

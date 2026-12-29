@@ -31,6 +31,7 @@ public class PremiumService {
                 ? user.getPremiumUntil() : now;
         user.setPremiumUntil(startsAt.plus(Math.max(1, days), ChronoUnit.DAYS));
         user.setPremiumActivatedAt(now);
+        user.setPremiumExpiryReminderSentAt(null);
         if (findActiveSearch(user.getTelegramUserId()).isEmpty()) {
             user.setPremiumSecondSearchReminderSentAt(null);
         }

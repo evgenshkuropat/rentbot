@@ -306,7 +306,7 @@ public class NotificationService {
         }
 
         user.setActive(false);
-        userFilterRepo.save(user);
+        userFilterRepo.deactivateSearch(chatId);
         log.info("User blocked bot, subscription disabled: {}", chatId);
     }
 

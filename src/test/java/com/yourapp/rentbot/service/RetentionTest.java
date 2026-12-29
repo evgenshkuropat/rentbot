@@ -121,6 +121,88 @@ class RetentionTest {
         assertThat(users.findById(3L).orElseThrow().getInactiveReactivationSentAt()).isEqualTo(now);
     }
 
+    @Test void adminCountsUseOneStatementAndRespectWindowBoundaries() {
+        var empty = users.userStats(ago(1), ago(7));
+        assertThat(empty.getUsers()).isZero();
+        assertThat(empty.getAveragePrice()).isNull();
+        var first = filter(11, true);
+        first.setUpdatedAt(now);
+        first.setMaxPrice(17000);
+        var second = filter(12, false);
+        second.setLanguage(com.yourapp.rentbot.i18n.Language.CZ);
+        second.setLayout("ROOM");
+        second.setUpdatedAt(ago(1));
+        var third = filter(13, false);
+        third.setStep(FlowStep.CITY);
+        third.setLayout(null);
+        third.setMaxPrice(18001);
+        third.setUpdatedAt(ago(7));
+        em.flush();
+        em.clear();
+        var statements = new java.util.concurrent.atomic.AtomicInteger();
+        em.unwrap(org.hibernate.Session.class).addEventListeners(new org.hibernate.BaseSessionEventListener() {
+            @Override public void jdbcPrepareStatementStart() { statements.incrementAndGet(); }
+        });
+        var counts = users.userStats(ago(1), ago(7));
+        assertThat(counts.getUsers()).isEqualTo(3);
+        assertThat(counts.getActive()).isOne();
+        assertThat(counts.getCzechUsers()).isOne();
+        assertThat(counts.getUkrainianUsers()).isEqualTo(2);
+        assertThat(counts.getConfirmStep()).isEqualTo(2);
+        assertThat(counts.getConfirmActiveStep()).isOne();
+        assertThat(counts.getCityStep()).isOne();
+        assertThat(counts.getLayoutChosen()).isEqualTo(2);
+        assertThat(counts.getLayoutRoom()).isOne();
+        assertThat(counts.getLayout2()).isOne();
+        assertThat(counts.getPriceChosen()).isEqualTo(2);
+        assertThat(counts.getAveragePrice()).isEqualTo(17500.5);
+        assertThat(counts.getUpdated24h()).isOne();
+        assertThat(counts.getUpdated7d()).isEqualTo(2);
+        assertThat(statements.get()).isOne();
+    }
+
+    @Test void secondSearchReminderExcludesActiveSearchAndSentReminder() {
+        Instant expiry = now.plusSeconds(600);
+        for (long id = 1; id <= 3; id++) {
+            filter(id, true).setPremiumUntil(expiry);
+            if (id == 3) continue;
+            var search = new PremiumSearch();
+            search.setTelegramUserId(id);
+            search.setActive(id == 1);
+            em.persist(search);
+        }
+        users.markSecondSearchReminder(3L, expiry, now);
+        em.clear();
+        assertThat(users.findPremiumSecondSearchReminderCandidates(now, ago(1)))
+                .extracting(UserFilter::getTelegramUserId).containsExactly(2L);
+    }
+
+    @Test void lateReminderUpdatesCannotOverwriteRenewalOrFilters() {
+        var user = filter(1, true);
+        user.setPremiumUntil(ago(-3));
+        user.setPremiumActivatedAt(ago(5));
+        user.setLayout("3");
+        em.flush();
+        users.markMilestone(1L, now);
+        users.markReactivation(1L, now);
+        users.deactivateSearch(1L);
+        users.markPremiumExpiry(1L, ago(-2), now);
+        users.markSecondSearchReminder(1L, ago(-2), now);
+        em.clear();
+        var saved = users.findById(1L).orElseThrow();
+        assertThat(saved.getPremiumUntil()).isEqualTo(ago(-3));
+        assertThat(saved.getPremiumSecondSearchReminderSentAt()).isNull();
+        assertThat(saved.getPremiumExpiryReminderSentAt()).isNull();
+        assertThat(saved.getMilestone1500SentAt()).isEqualTo(now);
+        assertThat(saved.getReactivationSentAt()).isEqualTo(now);
+        assertThat(saved.isActive()).isFalse();
+        assertThat(saved.getLayout()).isEqualTo("3");
+        assertThat(users.findPremiumExpiryReminderCandidates(ago(-2), ago(-3))).hasSize(1);
+        users.markPremiumExpiry(1L, ago(-3), now);
+        em.clear();
+        assertThat(users.findPremiumExpiryReminderCandidates(ago(-2), ago(-3))).isEmpty();
+    }
+
     @Test void metricsFailureDoesNotInterruptUserAction() {
         var events = mock(ReactivationEventRepo.class);
         when(events.save(any())).thenThrow(new org.springframework.dao.DataIntegrityViolationException("test"));
