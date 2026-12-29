@@ -58,7 +58,11 @@ class StarPaymentFlowTest {
         assertThat(answer.getAllValues().getFirst().getOk()).isTrue();
         assertThat(answer.getValue().getOk()).isFalse();
         assertThat(answer.getValue().getErrorMessage()).isNotBlank();
-        verifyNoInteractions(metrics);
+        var order = inOrder(client, metrics);
+        order.verify(client).execute(answer.getAllValues().getFirst());
+        order.verify(metrics).record(42L, PremiumEvent.Type.STARS_CHECKOUT_OK);
+        order.verify(client).execute(answer.getValue());
+        order.verify(metrics).record(42L, PremiumEvent.Type.STARS_CHECKOUT_REJECTED);
     }
 
     @Test void starsButtonSendsInvoiceWithoutGrantingAccess() throws Exception {
@@ -73,8 +77,46 @@ class StarPaymentFlowTest {
         update.setCallbackQuery(cb);
         bot.consume(update);
         verify(client).execute(invoice);
+        verify(metrics).record(42L, PremiumEvent.Type.STARS_CLICKED);
+        verify(metrics).record(42L, PremiumEvent.Type.STARS_INVOICE_SENT);
         verify(metrics).record(42L, PremiumEvent.Type.PAYMENT_METHOD_SELECTED);
         verifyNoMoreInteractions(metrics);
+        verify(stars, never()).settle(anyLong(), any());
+    }
+
+    private Update click(String action) {
+        var cb = new CallbackQuery();
+        cb.setId("cb");
+        cb.setData(action);
+        cb.setMessage(message);
+        cb.setFrom(from);
+        var update = new Update();
+        update.setCallbackQuery(cb);
+        return update;
+    }
+
+    @Test void expiredPremiumSetupRecordsPaymentScreen() {
+        ReflectionTestUtils.setField(bot, "premiumService", mock(PremiumService.class));
+        bot.consume(click("PREMIUM:SETUP"));
+        verify(metrics).record(42L, PremiumEvent.Type.OPENED);
+        verifyNoMoreInteractions(metrics);
+    }
+
+    @Test void failedIntroKeepsButtonAndCountsOnlyClick() throws Exception {
+        when(client.execute(any(SendMessage.class))).thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("test"));
+        bot.consume(click("PREMIUM:CONTEXTUAL_OFFER"));
+        verify(metrics).record(42L, PremiumEvent.Type.CONTEXTUAL_OFFER_CLICKED);
+        verifyNoMoreInteractions(metrics);
+        verify(client, never()).execute(any(org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup.class));
+    }
+
+    @Test void invoiceFailureRecordsAttemptAndOffersRetryWithoutActivation() throws Exception {
+        when(stars.issue(42L, Language.RU)).thenThrow(new IllegalStateException("test"));
+        bot.consume(click("PREMIUM:STARS"));
+        verify(metrics).record(42L, PremiumEvent.Type.STARS_CLICKED);
+        verify(metrics).record(42L, PremiumEvent.Type.STARS_INVOICE_FAILED);
+        verifyNoMoreInteractions(metrics);
+        verify(client).execute(any(SendMessage.class));
         verify(stars, never()).settle(anyLong(), any());
     }
 

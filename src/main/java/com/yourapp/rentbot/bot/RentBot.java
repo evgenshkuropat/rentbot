@@ -417,6 +417,11 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             });
         }
         telegramClient.execute(answer.build());
+        // Always answer checkout before writing analytics.
+        if (query.getFrom() != null) {
+            premiumMetricsService.record(query.getFrom().getId(), ok
+                    ? PremiumEvent.Type.STARS_CHECKOUT_OK : PremiumEvent.Type.STARS_CHECKOUT_REJECTED);
+        }
     }
 
     private void completeStarPayment(Update update) throws TelegramApiException {
@@ -427,6 +432,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             if (message.getChatId() != userId) throw new IllegalArgumentException("Expected private payment");
             if (!starPayments.settle(userId, payment)) return;
         } catch (RuntimeException e) {
+            premiumMetricsService.record(userId, PremiumEvent.Type.STARS_REVIEW);
             log.error("Stars payment needs reconciliation user={} invoice={}", userId, payment.getInvoicePayload(), e);
             try {
                 send(adminId, "⚠️ Потрібна перевірка оплати Stars\nID " + userId
@@ -560,8 +566,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             SearchStatusMetricsService.SearchStatusMetrics searchStatusMetrics = searchStatusMetricsService.since(
                     now.minus(java.time.Duration.ofDays(14))
             );
+            Instant premiumCutoff = now.minus(java.time.Duration.ofDays(30));
             PremiumMetricsService.PremiumMetrics premiumMetrics = premiumMetricsService.since(
-                    now.minus(java.time.Duration.ofDays(30)),
+                    premiumCutoff,
                     now,
                     now.plus(java.time.Duration.ofDays(7))
             );
@@ -635,8 +642,8 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 Переглянули пошук: %d (%d користувачів)
 Відкрили зміну параметрів: %d (%d користувачів)
 
-💎 Premium за 30 днів:
-Відкрили: %d · Контекстна пропозиція: %d / натиснули: %d
+💎 Premium за 30 днів
+Екран Premium — %d користувачів · Контекстна пропозиція — %d користувачів / натиснули — %d
 Другий пошук — надіслано екран: %d (%d користувачів) · натиснули: %d (%d користувачів)
 Обрали оплату: %d · Ручні заявки: %d
 Підтверджено: %d · Відхилено: %d
@@ -726,7 +733,8 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                     );
 
             send(chatId, stats, Keyboards.persistentNavKeyboard(lang));
-            send(chatId, premiumMetricsService.diagnostics() + "\n\n" + deliveryOutcomeStats() + "\n\n" + searchStopFeedbackService.adminStats(), null);
+            String starsReport = premiumMetricsService.starsReport(premiumCutoff, starPayments.paidSince(premiumCutoff));
+            send(chatId, starsReport + "\n\n" + premiumMetricsService.diagnostics() + "\n\n" + deliveryOutcomeStats() + "\n\n" + searchStopFeedbackService.adminStats(), null);
             return;
         }
 
@@ -1406,7 +1414,13 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             answerCallback(callbackId);
         }
 
-        if (!data.startsWith("LISTING:") && !favoriteAddCallback) {
+        boolean premiumEntry = switch (data) {
+            case "PREMIUM:REQUEST", "PREMIUM:PAY", "PREMIUM:SEARCH_INFO", "PREMIUM:CONTEXTUAL_OFFER" -> true;
+            default -> data.startsWith("PREMIUM:METHOD:");
+        };
+        // Keep payment buttons available for retry until Telegram accepts the next screen.
+        if (!data.startsWith("LISTING:") && !favoriteAddCallback && !premiumEntry
+                && !data.equals("PREMIUM:STARS") && !data.equals("PREMIUM:SETUP")) {
             disableInlineKeyboard(update);
         }
 
@@ -1428,19 +1442,14 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
-        if (data.equals("PREMIUM:CONTEXTUAL_OFFER")) {
-            premiumMetricsService.record(userId, PremiumEvent.Type.CONTEXTUAL_OFFER_CLICKED);
-            premiumMetricsService.record(userId, PremiumEvent.Type.OPENED);
-            send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
-            return;
-        }
-
-        if (data.equals("PREMIUM:REQUEST") || data.equals("PREMIUM:PAY") || data.equals("PREMIUM:SEARCH_INFO")) {
-            premiumMetricsService.record(userId, PremiumEvent.Type.OPENED);
-            if (data.equals("PREMIUM:SEARCH_INFO")) {
+        if (premiumEntry) {
+            if (data.equals("PREMIUM:CONTEXTUAL_OFFER")) {
+                premiumMetricsService.record(userId, PremiumEvent.Type.CONTEXTUAL_OFFER_CLICKED);
+            } else if (data.equals("PREMIUM:SEARCH_INFO")) {
                 premiumMetricsService.record(userId, PremiumEvent.Type.SECOND_SEARCH_OFFER_CLICKED);
             }
-            send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
+            sendPremiumIntro(chatId, userId, lang);
+            disableInlineKeyboard(update);
             return;
         }
 
@@ -1451,19 +1460,19 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         if (data.equals("PREMIUM:STARS")) {
             if (chatId != userId) return;
+            premiumMetricsService.record(userId, PremiumEvent.Type.STARS_CLICKED);
             try {
                 telegramClient.execute(starPayments.issue(userId, lang));
             } catch (TelegramApiException | RuntimeException e) {
+                premiumMetricsService.record(userId, PremiumEvent.Type.STARS_INVOICE_FAILED);
                 log.warn("Stars invoice send failed user={}", userId, e);
-                send(chatId, premiumViewService.paymentSupport(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
+                send(chatId, premiumViewService.invoiceFailed(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
+                disableInlineKeyboard(update);
                 return;
             }
+            disableInlineKeyboard(update);
+            premiumMetricsService.record(userId, PremiumEvent.Type.STARS_INVOICE_SENT);
             premiumMetricsService.record(userId, PremiumEvent.Type.PAYMENT_METHOD_SELECTED);
-            return;
-        }
-
-        if (data.startsWith("PREMIUM:METHOD:")) {
-            send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
             return;
         }
         if (data.startsWith("PREMIUM:PAID:")) {
@@ -1518,11 +1527,12 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         if (data.equals("PREMIUM:SETUP")) {
             if (!premiumService.isActive(f)) {
-                send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
-                return;
+                sendPremiumIntro(chatId, userId, lang);
+            } else {
+                premiumService.getOrCreateSearch(f);
+                send(chatId, premiumViewService.chooseRegion(lang), Keyboards.premiumRegionsKeyboard(regionRepo.findAll()));
             }
-            premiumService.getOrCreateSearch(f);
-            send(chatId, premiumViewService.chooseRegion(lang), Keyboards.premiumRegionsKeyboard(regionRepo.findAll()));
+            disableInlineKeyboard(update);
             return;
         }
 
@@ -2881,12 +2891,16 @@ Please verify the information yourself — the bot only shares a useful source.
         };
     }
 
+    private void sendPremiumIntro(long chatId, long userId, Language lang) throws TelegramApiException {
+        send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
+        premiumMetricsService.record(userId, PremiumEvent.Type.OPENED);
+    }
+
     private void showPremium(long chatId, long userId, UserFilter user, Language lang) throws TelegramApiException {
         if (premiumService.isActive(user)) {
             send(chatId, premiumViewService.overview(lang, user.getPremiumUntil()), Keyboards.premiumOverviewKeyboard(lang));
         } else {
-            premiumMetricsService.record(userId, PremiumEvent.Type.OPENED);
-            send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
+            sendPremiumIntro(chatId, userId, lang);
         }
     }
 

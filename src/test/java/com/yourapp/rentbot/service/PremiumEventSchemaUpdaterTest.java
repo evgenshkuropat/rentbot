@@ -16,7 +16,9 @@ class PremiumEventSchemaUpdaterTest {
         var sql = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(jdbc, times(2)).execute(sql.capture());
         assertThat(sql.getAllValues().get(0)).contains("DROP CONSTRAINT \"premium_events_type_check\"");
-        assertThat(sql.getAllValues().get(1)).contains(old, "SECOND_SEARCH_OFFER_SHOWN", "SECOND_SEARCH_OFFER_CLICKED");
+        assertThat(sql.getAllValues().get(1)).contains(old, "SECOND_SEARCH_OFFER_SHOWN", "SECOND_SEARCH_OFFER_CLICKED",
+                "STARS_CLICKED", "STARS_INVOICE_SENT", "STARS_INVOICE_FAILED", "STARS_CHECKOUT_OK",
+                "STARS_CHECKOUT_REJECTED", "STARS_REVIEW");
     }
     @Test void repairsContextualEventsEvenWhenSecondSearchTypesAlreadyExist() {
         var jdbc = mock(JdbcTemplate.class);

@@ -53,6 +53,15 @@ class PremiumMetricsServiceTest {
     }
 
     @Test
+    void analyticsTransactionFailureDoesNotInterruptCheckout() {
+        when(events.saveAndFlush(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new org.springframework.transaction.CannotCreateTransactionException("offline"));
+        var service = new PremiumMetricsService(events, users, searches);
+        service.record(42L, PremiumEvent.Type.STARS_CLICKED);
+        assertThat(service.diagnostics()).contains("помилка STARS_CLICKED");
+    }
+
+    @Test
     void buildsPremiumFunnelAndExpiryMetrics() {
         Instant now = Instant.parse("2026-09-29T10:00:00Z");
         Instant cutoff = now.minusSeconds(30L * 24 * 60 * 60);

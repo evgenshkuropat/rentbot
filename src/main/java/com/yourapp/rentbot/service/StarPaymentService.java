@@ -71,6 +71,10 @@ public class StarPaymentService {
         return true;
     }
 
+    public StarInvoiceRepo.PaidTotals paidSince(Instant cutoff) {
+        return invoices.paidSince(cutoff);
+    }
+
     public List<StarInvoice> recent() {
         return invoices.findTop10ByPaidAtIsNotNullOrderByPaidAtDesc();
     }

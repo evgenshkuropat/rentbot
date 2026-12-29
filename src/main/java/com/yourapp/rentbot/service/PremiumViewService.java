@@ -45,6 +45,15 @@ public class PremiumViewService {
         return "💎 Zhytlo CZ Premium · " + STARS + " ⭐\n\n" + invoiceDescription(lang) + "\n\n" + terms + "\n/paysupport";
     }
 
+    public String invoiceFailed(Language lang) {
+        return switch (lang) {
+            case RU -> "Не удалось подтвердить отправку счёта. Если счёт не появился, нажмите «Оплатить» ещё раз.";
+            case UA -> "Не вдалося підтвердити надсилання рахунку. Якщо рахунок не з’явився, натисніть «Сплатити» ще раз.";
+            case CZ -> "Odeslání faktury se nepodařilo potvrdit. Pokud se faktura nezobrazila, klepněte znovu na „Zaplatit“.";
+            case EN -> "Couldn’t confirm the invoice was sent. If it hasn’t appeared, tap Pay again.";
+        } + "\n/paysupport";
+    }
+
     public String paymentSupport(Language lang) {
         return switch (lang) {
             case RU -> "По вопросам оплаты и возврата напишите @evzen_cz. Укажите дату и номер операции из квитанции Telegram. Не отправляйте пароли или данные карты.";

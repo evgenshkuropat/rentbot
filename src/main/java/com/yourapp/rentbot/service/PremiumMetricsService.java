@@ -6,6 +6,10 @@ import com.yourapp.rentbot.repo.UserFilterRepo;
 import com.yourapp.rentbot.repo.PremiumSearchRepo;
 import org.springframework.stereotype.Service;
 import java.time.Instant;
+import java.util.EnumMap;
+import java.util.List;
+import com.yourapp.rentbot.repo.StarInvoiceRepo;
+import static com.yourapp.rentbot.domain.PremiumEvent.Type.*;
 
 @Service
 public class PremiumMetricsService {
@@ -39,7 +43,7 @@ public class PremiumMetricsService {
             events.saveAndFlush(event);
             lastWrite = "збережено " + type + " / " + Instant.now();
             org.slf4j.LoggerFactory.getLogger(getClass()).info("Premium event saved user={} type={}", userId, type);
-        } catch (org.springframework.dao.DataAccessException e) {
+        } catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException e) {
             Throwable cause = e.getMostSpecificCause();
             String state = cause instanceof java.sql.SQLException sql ? sql.getSQLState() : "unknown";
             lastWrite = "помилка " + type + " / SQLSTATE=" + state;
@@ -48,6 +52,27 @@ public class PremiumMetricsService {
                     "Premium event save failed user={} type={} sqlState={} errorType={}",
                     userId, type, state, e.getClass().getSimpleName());
         }
+    }
+
+    public String starsReport(Instant cutoff, StarInvoiceRepo.PaidTotals paid) {
+        var stages = List.of(STARS_CLICKED, STARS_INVOICE_SENT, STARS_INVOICE_FAILED,
+                STARS_CHECKOUT_OK, STARS_CHECKOUT_REJECTED, STARS_REVIEW);
+        var counts = new EnumMap<PremiumEvent.Type, String>(PremiumEvent.Type.class);
+        stages.forEach(type -> counts.put(type, "0 (0)"));
+        for (var row : events.countsSince(cutoff, stages)) {
+            counts.put(row.type(), row.events() + " (" + row.users() + ")");
+        }
+        return """
+                ⭐ Stars за 30 днів · події (унікальні користувачі)
+                Натиснули оплату — %s
+                Рахунок надіслано — %s · помилки — %s
+                Перевірку пройдено — %s · відхилено — %s
+                Потрібна ручна перевірка — %s
+                Оплачено рахунків — %d · платників — %d · сума — %d ⭐"""
+                .formatted(counts.get(STARS_CLICKED), counts.get(STARS_INVOICE_SENT),
+                        counts.get(STARS_INVOICE_FAILED), counts.get(STARS_CHECKOUT_OK),
+                        counts.get(STARS_CHECKOUT_REJECTED), counts.get(STARS_REVIEW),
+                        paid.payments(), paid.buyers(), paid.stars());
     }
 
     public boolean hasContextualOffer(Long userId) {
