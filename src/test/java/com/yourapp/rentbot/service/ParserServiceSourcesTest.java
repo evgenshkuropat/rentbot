@@ -231,6 +231,23 @@ class ParserServiceSourcesTest {
     }
 
     @Test
+    void simultaneousSourceFailuresPreserveWorkingSourceAndAllowRecovery() throws Exception {
+        var filter = filter("PRAHA", "Praha");
+        var region = filter.getRegion();
+        var working = row("Bezrealitky", "Praha", 16000);
+        var restored = row("RealFree", "Praha", 19000);
+        when(sreality.fetchListings(eq("PRAHA"), any())).thenThrow(new IOException("timeout"));
+        when(idnes.fetchListings(region, null)).thenThrow(new IOException("offline"));
+        when(realfree.fetchListings(region)).thenThrow(new IllegalStateException("offline"))
+                .thenReturn(List.of(restored));
+        when(bezrealitky.fetchListings(region)).thenReturn(List.of(working));
+        var parser = service(true, true);
+        assertThat(parser.fetchListingsForFilter(filter)).containsExactly(working);
+        assertThat(parser.fetchListingsForFilter(filter)).containsExactlyInAnyOrder(working, restored);
+        verify(bezrealitky).fetchListings(region);
+    }
+
+    @Test
     void failedParallelSourceDoesNotDiscardOtherResults() throws Exception {
         var filter = filter("PRAHA", "Praha");
         var other = row("Bezrealitky", "Praha", 16000);

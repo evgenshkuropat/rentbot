@@ -287,6 +287,45 @@ class SchedulerStatisticsTest {
                 .containsEntry(NotificationService.DeliveryOutcome.ALREADY_SENT, 50_000);
     }
 
+    @Test
+    void databaseOutageAbortsBatchWithoutIndividualRetriesAndNextCycleRecovers() throws Exception {
+        var rows = rows();
+        when(users.findAllActiveFull()).thenReturn(List.of(user(1), user(2)));
+        when(parsers.fetchListingsForFilter(any())).thenReturn(rows);
+        when(notifications.historyForUsers(anyList(), anyList()))
+                .thenThrow(new org.springframework.transaction.CannotCreateTransactionException("offline"))
+                .thenReturn(java.util.Map.of());
+        when(parsers.filterForScheduler(any(), any(), any())).thenReturn(result(List.of()));
+        var bot = scheduler();
+        org.assertj.core.api.Assertions.assertThatThrownBy(bot::tick)
+                .isInstanceOf(org.springframework.transaction.CannotCreateTransactionException.class);
+        assertThat(bot.isRunning()).isFalse();
+        assertThat(bot.getStartedAt()).isNull();
+        assertThat(bot.getLastFailureAt()).isNotNull();
+        assertThat(bot.getLastCompletedAt()).isNull();
+        bot.tick();
+        assertThat(bot.getLastFailureAt()).isNull();
+        assertThat(bot.getLastCompletedAt()).isNotNull();
+        assertThat(bot.getLastRunStats().usersProcessed()).isEqualTo(2);
+        verify(notifications, never()).alreadySentLinks(anyLong(), any());
+    }
+
+    @Test
+    void blockedPremiumRecipientDoesNotReceiveFurtherAttemptsInCycle() throws Exception {
+        var vip = user(1);
+        var rows = rows();
+        when(users.findAllActiveFull()).thenReturn(List.of(vip));
+        when(premium.isActive(vip)).thenReturn(true);
+        when(parsers.fetchListingsForFilter(vip)).thenReturn(rows);
+        when(parsers.filterForScheduler(any(), any(), any())).thenReturn(result(rows));
+        when(notifications.sendWithOutcome(eq(vip), any(), eq(true)))
+                .thenReturn(NotificationService.DeliveryOutcome.BLOCKED);
+        var bot = scheduler();
+        bot.tick();
+        verify(notifications).sendWithOutcome(eq(vip), any(), eq(true));
+        assertThat(bot.getLastRunStats().totalSendAttempts()).isOne();
+    }
+
     private SchedulerService scheduler() {
         return new SchedulerService(users, parsers, notifications, premium, offers, 5, 10);
     }

@@ -46,6 +46,38 @@ class NotificationServiceTest {
     }
 
     @Test
+    void retriesOnlyAcceptedDeliveryConfirmationBeforeExpiryCleanup() throws Exception {
+        var clock = new java.util.concurrent.atomic.AtomicLong(1000);
+        var bot = new NotificationService(telegramClient, sentLogRepo, userFilterRepo,
+                listingCacheService, realFreeParser, clock::get);
+        var row = listing("https://example.test/retry");
+        when(listingCacheService.put(row)).thenReturn("token");
+        when(sentLogRepo.saveAndFlush(any())).thenAnswer(call -> {
+            var reservation = call.getArgument(0, com.yourapp.rentbot.domain.SentLog.class);
+            org.springframework.test.util.ReflectionTestUtils.setField(reservation, "id", 45L);
+            return reservation;
+        });
+        var acceptedAt = java.time.Instant.ofEpochMilli(clock.get());
+        when(sentLogRepo.confirmDelivery(45L, acceptedAt))
+                .thenThrow(new IllegalStateException("commit failed"))
+                .thenThrow(new IllegalStateException("still unavailable"))
+                .thenReturn(1);
+        assertThat(bot.sendWithOutcome(activeUser(100L), row, false))
+                .isEqualTo(NotificationService.DeliveryOutcome.SENT_UNRECORDED);
+        assertThat(bot.pendingConfirmations()).isOne();
+        clock.addAndGet(1_801_000);
+        bot.releaseExpiredReservations();
+        verify(sentLogRepo).releaseExpiredExcept(java.time.Instant.ofEpochMilli(clock.get()), java.util.List.of(45L));
+        assertThat(bot.pendingConfirmations()).isOne();
+        bot.releaseExpiredReservations();
+        assertThat(bot.pendingConfirmations()).isZero();
+        verify(sentLogRepo, org.mockito.Mockito.times(3)).confirmDelivery(45L, acceptedAt);
+        verify(sentLogRepo).releaseExpired(java.time.Instant.ofEpochMilli(clock.get()));
+        verify(telegramClient).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class));
+        org.mockito.Mockito.verifyNoMoreInteractions(telegramClient);
+    }
+
+    @Test
     void failedTextDeliveryIsReportedWithoutMarkingSent() throws Exception {
         var row = listing("https://example.test/failed");
         when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class)))

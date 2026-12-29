@@ -27,6 +27,12 @@ public class NotificationService {
 
     private final TelegramClient telegramClient;
     private final TelegramBackoff backoff;
+    // Only Telegram-accepted deliveries. Unknown outcomes keep the normal reservation timeout.
+    private record Confirmation(long id, Instant deliveredAt) {}
+    private final java.util.concurrent.ArrayBlockingQueue<Confirmation> confirmations =
+            new java.util.concurrent.ArrayBlockingQueue<>(1024);
+
+    public int pendingConfirmations() { return confirmations.size(); }
     private final SentLogRepo sentLogRepo;
     private final UserFilterRepo userFilterRepo;
     private final ListingCacheService listingCacheService;
@@ -170,21 +176,43 @@ public class NotificationService {
             return DeliveryOutcome.UNCERTAIN;
         }
 
+        Instant deliveredAt = Instant.ofEpochMilli(clock.getAsLong());
         try {
-            Instant deliveredAt = Instant.ofEpochMilli(clock.getAsLong());
             if (sentLogRepo.confirmDelivery(reservation.getId(), deliveredAt) != 1) {
                 log.error("Telegram accepted listing but reservation is no longer pending id={}", reservation.getId());
                 return DeliveryOutcome.SENT_UNRECORDED;
             }
             return DeliveryOutcome.SENT;
         } catch (RuntimeException e) {
-            log.error("Telegram accepted listing but history confirmation failed reservationId={}", reservation.getId(), e);
+            boolean queued = reservation.getId() != null
+                    && confirmations.offer(new Confirmation(reservation.getId(), deliveredAt));
+            log.error("Telegram accepted listing but history confirmation failed reservationId={} queued={}",
+                    reservation.getId(), queued, e);
             return DeliveryOutcome.SENT_UNRECORDED;
         }
     }
 
     void releaseExpiredReservations() {
-        int released = sentLogRepo.releaseExpired(Instant.ofEpochMilli(clock.getAsLong()));
+        // Scheduler is the sole consumer. Retry the DB update, never the Telegram call.
+        int restored = 0;
+        int failures = 0;
+        for (Confirmation item : List.copyOf(confirmations)) {
+            try {
+                if (sentLogRepo.confirmDelivery(item.id(), item.deliveredAt()) == 1) restored++;
+                else log.warn("Reservation already confirmed or missing id={}", item.id());
+                confirmations.remove(item);
+            } catch (org.springframework.dao.DataAccessResourceFailureException |
+                     org.springframework.transaction.CannotCreateTransactionException unavailable) {
+                throw unavailable;
+            } catch (RuntimeException e) {
+                log.warn("Confirmation retry failed id={} errorType={}", item.id(), e.getClass().getSimpleName());
+                if (++failures >= 16) break;
+            }
+        }
+        if (restored > 0) log.info("Telegram confirmations restored count={}", restored);
+        Instant now = Instant.ofEpochMilli(clock.getAsLong());
+        int released = confirmations.isEmpty() ? sentLogRepo.releaseExpired(now)
+                : sentLogRepo.releaseExpiredExcept(now, confirmations.stream().map(Confirmation::id).toList());
         if (released > 0) log.warn("Telegram expired reservations released count={}", released);
     }
 

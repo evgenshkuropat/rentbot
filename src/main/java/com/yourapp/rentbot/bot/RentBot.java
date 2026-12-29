@@ -2582,10 +2582,14 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         boolean recent = completedAt != null
                 && java.time.Duration.between(completedAt, Instant.now()).toMinutes() < 20;
         boolean hasResults = scheduler.aggregateFilteredBase() > 0 && scheduler.aggregateFinal() > 0;
-        String status = recent && hasResults ? "✅ Норма" : "⚠️ Потребує перевірки";
+        Instant failureAt = schedulerService.getLastFailureAt();
+        int pending = notificationService.pendingConfirmations();
+        String status = recent && hasResults && failureAt == null && pending == 0 ? "✅ Норма" : "⚠️ Потребує перевірки";
 
         return "🩺 Стан бота: " + status
                 + "\nОстанній повний цикл: " + formatInstant(completedAt)
+                + (failureAt == null ? "" : "\n⚠️ Цикл перервано: " + formatInstant(failureAt))
+                + "\nОчікують запису в БД після надсилання: " + pending
                 + "\n\n👥 Оброблено: " + scheduler.usersProcessed()
                 + "\n🔎 Зі співпадіннями: " + scheduler.usersWithMatches()
                 + "\n📤 Нових надіслано: " + scheduler.totalSent()

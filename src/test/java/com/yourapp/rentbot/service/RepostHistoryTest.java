@@ -170,6 +170,23 @@ class RepostHistoryTest {
         assertThat(matches.get(101L)).containsExactlyInAnyOrder(repost.link(), changedSameLink.link());
     }
 
+    @Test void cleanupProtectsAcceptedDeliveriesWhileReleasingOtherExpiredReservations() {
+        var at = Instant.ofEpochMilli(now.get());
+        var ids = new java.util.ArrayList<Long>();
+        for (String key : List.of("accepted", "uncertain")) {
+            var row = new SentLog();
+            row.setTelegramUserId(123L);
+            row.setListingKey(key);
+            row.setPendingUntil(at);
+            ids.add(history.saveAndFlush(row).getId());
+        }
+        assertThat(history.releaseExpiredExcept(at, List.of(ids.getFirst()))).isOne();
+        em.clear();
+        assertThat(history.existsById(ids.getLast())).isFalse();
+        assertThat(history.confirmDelivery(ids.getFirst(), at)).isOne();
+        assertThat(history.releaseExpired(at)).isZero();
+    }
+
     @Test void interruptedDeliverySurvivesRestartWithoutBeingCountedAsSuccess() {
         var user = new UserFilter();
         user.setActive(true);

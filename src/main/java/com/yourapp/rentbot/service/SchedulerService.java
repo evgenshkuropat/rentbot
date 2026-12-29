@@ -43,6 +43,9 @@ public class SchedulerService {
     }
 
     private final AtomicReference<Instant> lastCompletedAt = new AtomicReference<>();
+    private final AtomicReference<Instant> lastFailureAt = new AtomicReference<>();
+    public Instant getLastFailureAt() { return lastFailureAt.get(); }
+
     private final AtomicReference<Instant> startedAt = new AtomicReference<>();
 
     private final UserFilterRepo userFilterRepo;
@@ -83,10 +86,21 @@ public class SchedulerService {
         startedAt.set(Instant.now());
         try {
             runScheduler();
+            lastFailureAt.set(null);
+        } catch (RuntimeException failure) {
+            lastFailureAt.set(Instant.now());
+            log.error("Scheduler cycle aborted; next scheduled cycle will retry", failure);
+            throw failure;
         } finally {
             startedAt.set(null);
             running.set(false);
         }
+    }
+
+    // A connection outage affects every user. Avoid falling back to thousands of individual reads.
+    private static void propagateDatabaseOutage(Exception error) {
+        if (error instanceof org.springframework.dao.DataAccessResourceFailureException failure) throw failure;
+        if (error instanceof org.springframework.transaction.CannotCreateTransactionException failure) throw failure;
     }
 
     private void runScheduler() {
@@ -214,6 +228,7 @@ public class SchedulerService {
                             listings = interleaveUnique(premiumMatches, listings);
                             log.info("Scheduler: premium search user={} candidates={}", userId, premiumMatches.size());
                         } catch (Exception e) {
+                            propagateDatabaseOutage(e);
                             log.error("Error processing premium search for user {}", userId, e);
                         }
                     }
@@ -280,6 +295,11 @@ public class SchedulerService {
                                 : notificationService.sendWithOutcome(user, listing, premiumUser);
                         if (outcome == null) outcome = NotificationService.DeliveryOutcome.FAILED;
                         deliveryOutcomes.merge(outcome, 1, Integer::sum);
+                        if (outcome == NotificationService.DeliveryOutcome.BLOCKED) {
+                            unattemptedInactive += userCandidateCount - userHandledCount;
+                            userHandledCount = userCandidateCount;
+                            break;
+                        }
                         if (outcome == NotificationService.DeliveryOutcome.SENT
                                 || outcome == NotificationService.DeliveryOutcome.SENT_UNRECORDED) {
                             long sentAt = System.nanoTime();
@@ -298,6 +318,7 @@ public class SchedulerService {
                             }
                         }
                     } catch (Exception e) {
+                        propagateDatabaseOutage(e);
                         deliveryOutcomes.merge(NotificationService.DeliveryOutcome.FAILED, 1, Integer::sum);
                         log.error("Error sending listing to user {} link={}", userId, listing.link(), e);
                     }
@@ -312,6 +333,7 @@ public class SchedulerService {
                 }
 
             } catch (Exception e) {
+                propagateDatabaseOutage(e);
                 int remaining = userCandidateCount - userHandledCount;
                 unattemptedProcessingError += remaining;
                 log.error("Error processing user {} unattemptedCandidates={}", userId, remaining, e);
@@ -453,6 +475,7 @@ public class SchedulerService {
                         }
                         return pending.remove(id);
                     } catch (RuntimeException e) {
+                        propagateDatabaseOutage(e);
                         failures++;
                         log.warn("Scheduler history batch failed, falling back to individual checks", e);
                     }

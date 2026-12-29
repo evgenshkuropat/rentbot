@@ -46,6 +46,11 @@ public interface SentLogRepo extends JpaRepository<SentLog, Long> {
 
     @Transactional
     @org.springframework.data.jpa.repository.Modifying
+    @Query("delete from SentLog s where s.pendingUntil <= :now and s.id not in :protectedIds")
+    int releaseExpiredExcept(@Param("now") Instant now, @Param("protectedIds") Collection<Long> protectedIds);
+
+    @Transactional
+    @org.springframework.data.jpa.repository.Modifying
     @Query("""
             update SentLog s set s.pendingUntil = null, s.sentAt = :sentAt
             where s.id = :id and s.pendingUntil is not null
