@@ -112,7 +112,13 @@ public class PremiumViewService {
             case CZ -> "Klepnutím na „Zaplatit“ souhlasíte s podmínkami /terms.";
             case EN -> "By tapping Pay, you agree to the terms in /terms.";
         };
-        return offer.formatted(STARS) + "\n" + consent + "\n/paysupport";
+        String comparison = switch (lang) {
+            case UA -> "📊 FREE / PREMIUM\n🔎 Пошуки: 1 / 2\n🏠 Оголошення за цикл: до 5 / до 10";
+            case RU -> "📊 FREE / PREMIUM\n🔎 Поиски: 1 / 2\n🏠 Объявления за цикл: до 5 / до 10";
+            case CZ -> "📊 FREE / PREMIUM\n🔎 Hledání: 1 / 2\n🏠 Nabídky za cyklus: až 5 / až 10";
+            case EN -> "📊 FREE / PREMIUM\n🔎 Searches: 1 / 2\n🏠 Listings per cycle: up to 5 / up to 10";
+        };
+        return offer.formatted(STARS).stripTrailing() + "\n\n" + comparison + "\n\n" + consent + "\n/paysupport";
     }
 
     public String starsHelp(Language lang) {
