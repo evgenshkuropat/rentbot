@@ -10,6 +10,17 @@ class DigiRealityParserTest {
     private final DigiRealityParser parser = new DigiRealityParser(600_000);
 
     @Test
+    void rejectsWeeklyPriceAndMissingPriceWithLaterAmount() {
+        for (String price : java.util.List.of("4500 Kč / týden", "dohodou, 15000 Kč")) {
+            assertThat(parser.parseRss(rss(item(
+                    "Pronájem bytu 2+kk, 48 m², Brno",
+                    "Cena: " + price + ", Pronajímám svůj byt přímo jako majitel.",
+                    "https://www.digireality.cz/inzerat/owner1"
+            )))).as(price).isEmpty();
+        }
+    }
+
+    @Test
     void acceptsStrictOwnerRental() {
         var listings = parser.parseRss(rss(item(
                 "Pronájem bytu 2+kk, 48 m², Brno",

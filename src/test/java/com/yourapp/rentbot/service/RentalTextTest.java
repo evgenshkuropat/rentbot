@@ -9,6 +9,25 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class RentalTextTest {
+    @Test void separatesAdditionalChargesFromRent() {
+        for (String fee : List.of("Provize RK", "Poplatky za služby", "Záloha na elektřinu", "Kauce ve výši")) {
+            assertThat(RentalText.monthlyPrice(fee + " 4 500 Kč, nájem 15 000 Kč")).as(fee).isEqualTo(15000);
+            assertThat(RentalText.monthlyPrice(fee + " 4 500 Kč")).as(fee).isZero();
+        }
+        assertThat(RentalText.price("Internet 500 Kč, nájem 15000 Kč")).isEqualTo(15000);
+        assertThat(RentalText.price("Bez provize RK: 15000 Kč + 900 Kč")).isEqualTo(15000);
+    }
+
+    @Test void rejectsShortTermRatesOnEitherSideOfAmount() {
+        for (String rate : List.of("Cena za noc: 1200 Kč", "900 Kč/den", "4500 Kč / 1 týden",
+                "Za rok 180000 Kč", "Cena za m²: 350 Kč", "Denní cena 4500 Kč")) {
+            assertThat(RentalText.monthlyPrice(rate)).as(rate).isNegative();
+        }
+        var parser = new BazosParser();
+        assertThat(parser.extractPrice(Jsoup.parse("<p class=inzeratycena>4500,- Kč/týden</p>"))).isZero();
+        assertThat(parser.extractPrice(Jsoup.parse("<p class=inzeratycena>15000,-</p>"))).isEqualTo(15000);
+    }
+
     @Test void rentIsNotDepositCommissionOrUtilities() {
         for (String text : List.of("Kauce 30 000 Kč, nájem 15 000 Kč", "15 000 + 3 000 Kč",
                 "Nájem 15000 + poplatky 3500 Kč", "15 000 + služby 3000 Kč",

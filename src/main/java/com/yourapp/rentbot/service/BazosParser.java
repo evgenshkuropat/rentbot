@@ -424,7 +424,7 @@ public class BazosParser {
         Element price = container.selectFirst(".inzeratycena");
         String text = price == null ? container.text() : price.text();
         String normalized = text.replace('\u00A0', ' ')
-                .replace(",-", " Kč")
+                .replaceAll("(?iu),-(?!\\s*(?:Kč|Kc|CZK))", " Kč")
                 .replace("/měsíc", " Kč")
                 .replace("/mesic", " Kč")
                 .replace("/mes.", " Kč")

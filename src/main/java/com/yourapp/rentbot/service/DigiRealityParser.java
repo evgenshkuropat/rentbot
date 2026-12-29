@@ -33,9 +33,7 @@ public class DigiRealityParser {
     private static final Logger log = LoggerFactory.getLogger(DigiRealityParser.class);
 
     private static final String RSS_URL = "https://www.digireality.cz/Home/Rss";
-    private static final Pattern PRICE_PATTERN = Pattern.compile(
-            "(?iu)cena\\s*:\\s*(\\d{1,3}(?:[\\s\\u00A0.]\\d{3})+|\\d+)\\s*k[čc]"
-    );
+    private static final Pattern PRICE_FIELD = Pattern.compile("(?iuU)\\bcena\\s*:\\s*");
     private static final Pattern LAYOUT_PATTERN = Pattern.compile(
             "(?iu)\\b(\\d+\\s*\\+\\s*(?:kk|1))\\b"
     );
@@ -313,15 +311,11 @@ public class DigiRealityParser {
     }
 
     private int extractPrice(String text) {
-        Matcher matcher = PRICE_PATTERN.matcher(text == null ? "" : text);
-        if (!matcher.find()) {
-            return 0;
-        }
-        try {
-            return Integer.parseInt(matcher.group(1).replaceAll("[\\s\\u00A0.]", ""));
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        Matcher field = PRICE_FIELD.matcher(text == null ? "" : text);
+        if (!field.find()) return 0;
+        String value = text.substring(field.end());
+        // Keep the RSS field boundary so "Cena: dohodou" cannot borrow a later amount.
+        return RentalText.PRICE.matcher(value).lookingAt() ? RentalText.price(value) : 0;
     }
 
     private String extractLayout(String text) {

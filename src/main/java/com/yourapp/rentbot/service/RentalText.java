@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 final class RentalText {
     private RentalText() {}
 
-    private static final String AMOUNT = "(?:\\d{1,3}(?:[\\s\\p{Z}.]\\d{3})+|\\d{4,9})";
+    private static final String AMOUNT = "(?:\\d{1,3}(?:[\\s\\p{Z}.]\\d{3})+|\\d{3,9})";
     private static final String CURRENCY = "(?:Kč|Kc|CZK)(?!\\p{L})";
     static final Pattern PRICE = Pattern.compile(
             "(?<![\\d.])(" + AMOUNT + ")[\\s\\p{Z}]*(?:,-\\s*)?(?:" + CURRENCY
@@ -16,9 +16,14 @@ final class RentalText {
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
     private static final Pattern EXTRA_COST = Pattern.compile(
             "(?:\\b(?:kauce|kauci|jistota|jistotu|provize|provizi|poplatky|sluzby|energie|zalohy|zaloha|depozit)"
-                    + "(?: na (?:energie|sluzby))?(?: ve vysi| cini)?\\s*[:=-]?|\\+)\\s*$");
-    private static final Pattern NON_MONTHLY = Pattern.compile(
-            "^\\s*(?:/\\s*|za\\s+|na\\s+)?(?:noc|den|tyden|rok|denne|tydne|rocne|m2|m²)(?![\\p{L}\\p{N}])");
+                    + "(?: (?:rk|realitni kancelari|(?:na|za) (?:energie|sluzby|vodu|elektrinu|plyn)))?"
+                    + "(?: (?:ve vysi|cini|mesicne))?\\s*[:=-]?|\\+)\\s*$");
+    private static final Pattern NO_FEE = Pattern.compile("\\bbez (?:provize(?: rk)?|kauce)\\s*[:,-]?\\s*$");
+    private static final String OTHER_UNIT = "(?:noc|den|tyden|rok|hodinu|denne|tydne|rocne|m2|m²)(?![\\p{L}\\p{N}])";
+    private static final Pattern RATE_BEFORE = Pattern.compile(
+            "\\b(?:(?:za|na) (?:1 )?" + OTHER_UNIT + "|denni cena|tydenni cena|cena (?:denne|tydne|rocne))\\s*[:=-]?\\s*$");
+    private static final Pattern RATE_AFTER = Pattern.compile(
+            "^\\s*(?:/\\s*|za\\s+|na\\s+)?(?:1 )?" + OTHER_UNIT);
     private static final Pattern ROOM = Pattern.compile(
             "\\b(?:pronajem (?:samostatneho |nepruchoziho |zarizeneho )?pokoje|pokoj (?:k pronajmu|v byte)"
                     + "|(?:pronajmu|nabizim) (?:samostatny |nepruchozi |zarizeny )?pokoj)\\b"
@@ -43,9 +48,12 @@ final class RentalText {
         var match = PRICE.matcher(label);
         while (match.find()) {
             String prefix = label.substring(Math.max(0, match.start() - 64), match.start());
-            if (EXTRA_COST.matcher(prefix).find() && !prefix.matches(".*\\bbez (provize|kauce)\\s*")) continue;
-            if (NON_MONTHLY.matcher(label).region(match.end(), label.length()).find()) return -1;
+            if (EXTRA_COST.matcher(prefix).find() && !NO_FEE.matcher(prefix).find()) continue;
+            if (RATE_BEFORE.matcher(prefix).find()
+                    || RATE_AFTER.matcher(label).region(match.end(), label.length()).find()) return -1;
             String digits = match.group(1).replaceAll("\\D", "");
+            // Short amounts can be nightly rates or incidental fees before the actual rent.
+            if (digits.length() < 4) continue;
             return digits.length() > 9 ? 0 : Integer.parseInt(digits);
         }
         return 0;
