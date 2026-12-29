@@ -3,8 +3,8 @@ package com.yourapp.rentbot.service;
 import com.yourapp.rentbot.service.dto.ListingDto;
 
 import java.text.Normalizer;
-import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Detects cautious, text-based signs that a listing may be offered directly by an owner.
@@ -14,35 +14,48 @@ public final class OwnerSignalDetector {
 
     public static final String POSSIBLE_OWNER_MARKER = "|possible-owner";
 
-    private static final List<String> DIRECT_OWNER_PHRASES = List.of(
-            "primy majitel", "primo od majitele", "od majitele",
-            "majitel pronajme", "majitel pronajima", "pronajima majitel",
-            "soukromy pronajem", "bez realitni kancelare", "bez realitky", "bez rk"
-    );
+    enum Signal { POSSIBLE_OWNER, AGENCY, UNKNOWN }
 
-    private static final List<String> AGENCY_PHRASES = List.of(
-            "realitni kancelar", "rk zprostredkuje", "zprostredkuje pronajem",
-            "nase spolecnost", "realitni makler", "makler nabizi", "provize rk", "rk nabizi", "v zastoupeni majitele"
-    );
+    private static final Pattern DIRECT = Pattern.compile(
+            "\\b(?:(?:primy|soukromy|jsem|primo jako) (?:majitel|vlastnik)|(?:prima|soukroma|jsem|primo jako) (?:majitelka|vlastnice)"
+                    + "|(?:primo|primym) (?:majitel|majitelem|vlastnik|vlastnikem)"
+                    + "|(?:primo od|od primeho|pronajem od|byt od|^od) (?:majitele|vlastnika|majitelky|vlastnice)"
+                    + "|(?:majitel|majitelka|vlastnik) (?:pronajme|pronajima)"
+                    + "|pronajima (?:majitel|majitelka|vlastnik)"
+                    + "|(?:pronajimam|pronajmu) (?:svuj|vlastni) (?:byt|pokoj|dum)"
+                    + "|soukromy pronajem|bez (?:realitni kancelare|realitky|rk))\\b");
+    // A reference to a waived fee is neither evidence of an agent nor proof of ownership.
+    private static final Pattern AGENCY_EXCLUSION = Pattern.compile(
+            "\\bbez (?:provize (?:rk|realitni kancelari|realitni kancelare|zprostredkovatele)"
+                    + "|realitni kancelare|realitky|rk)\\b");
+    private static final Pattern AGENCY = Pattern.compile(
+            "\\b(?:realitni (?:kancelar[eiy]?|makler(?:ka|e|i)?)|rk (?:nabizi|zprostredkuje)"
+                    + "|(?:kontaktujte|volejte) maklere|makler(?:ka)? (?:nabizi|zprostredkuje)"
+                    + "|zprostredkuje(?:me)?|zprostredkuji|nase spolecnost"
+                    + "|provize (?:rk|realitni|zprostredkovatele)|(?:ve? )?vyhradnim zastoupeni"
+                    + "|v zastoupeni (?:majitele|majitelky|vlastnika)|zastupujeme majitele)\\b");
+    private static final Pattern DENIAL = Pattern.compile(
+            "\\b(?:nejsem (?:(?:primy|prima) )?(?:majitel|majitelka|vlastnik|vlastnice)|(?:neni|nejde o|ne) (?:primo )?od majitele"
+                    + "|nejde o (?:soukromy pronajem|pronajem bez rk|pronajem od majitele))\\b");
 
     private OwnerSignalDetector() {
     }
 
-    public static boolean hasPossibleOwnerSignal(String text) {
+    static Signal classify(String text) {
         String normalized = normalize(text);
-        if (normalized.isBlank()) {
-            return false;
-        }
+        if (AGENCY.matcher(AGENCY_EXCLUSION.matcher(normalized).replaceAll(" ")).find()) return Signal.AGENCY;
+        if (DENIAL.matcher(normalized).find()) return Signal.UNKNOWN;
+        return DIRECT.matcher(normalized).find() ? Signal.POSSIBLE_OWNER : Signal.UNKNOWN;
+    }
 
-        boolean directOwnerPhrase = DIRECT_OWNER_PHRASES.stream().anyMatch(normalized::contains);
-        String agencyText = normalized.replace("bez realitni kancelare", " ");
-        boolean agencyPhrase = AGENCY_PHRASES.stream().anyMatch(agencyText::contains);
-        return directOwnerPhrase && !agencyPhrase;
+    public static boolean hasPossibleOwnerSignal(String text) {
+        return classify(text) == Signal.POSSIBLE_OWNER;
     }
 
     public static String sourceWithPossibleOwnerSignal(String source, String text) {
         String safeSource = source == null ? "" : source;
-        if (isVerifiedOwnerSource(safeSource) || !hasPossibleOwnerSignal(text)) {
+        if (isVerifiedOwnerSource(safeSource) || safeSource.endsWith(POSSIBLE_OWNER_MARKER)
+                || !hasPossibleOwnerSignal(text)) {
             return safeSource;
         }
         return safeSource + POSSIBLE_OWNER_MARKER;
@@ -78,7 +91,7 @@ public final class OwnerSignalDetector {
             return "";
         }
         String withoutAccents = Normalizer.normalize(text, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}", "");
-        return withoutAccents.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim();
+                .replaceAll("[\\p{M}\\p{Cf}]+", "");
+        return withoutAccents.toLowerCase(Locale.ROOT).replaceAll("[\\p{Z}\\s]+", " ").trim();
     }
 }

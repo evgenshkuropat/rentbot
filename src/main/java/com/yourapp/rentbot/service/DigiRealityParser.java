@@ -39,40 +39,6 @@ public class DigiRealityParser {
     private static final int DIAGNOSTIC_SAMPLE_LIMIT = 3;
     private static final int DIAGNOSTIC_SAMPLE_MAX_LENGTH = 240;
 
-    private static final List<String> OWNER_SIGNALS = List.of(
-            "primo od majitele",
-            "primo majitel",
-            "primo majitelem",
-            "primy majitel",
-            "primym majitelem",
-            "pronajimam svuj",
-            "pronajmu svuj",
-            "pronajimam vlastni",
-            "majitel pronajme",
-            "soukromy majitel",
-            "jsem majitel",
-            "od primeho majitele",
-            "bez realitky",
-            "bez rk",
-            "bez provize"
-    );
-
-    private static final List<String> AGENCY_SIGNALS = List.of(
-            "provize rk",
-            "provize realitni",
-            "provize zprostredkovatele",
-            "realitni kancelar",
-            "realitni makler",
-            "kontaktujte maklere",
-            "zprostredkujeme",
-            "zprostredkuji",
-            "nase spolecnost vam zprostredkuje",
-            "nabizime pronajem",
-            "k pronajmu nabizime",
-            "v zastoupeni majitele",
-            "vyhradnim zastoupeni"
-    );
-
     private final Object cacheLock = new Object();
     private final long cacheTtlMillis;
     private final long rateLimitPauseMillis;
@@ -125,7 +91,7 @@ public class DigiRealityParser {
                     listing.layout(),
                     locality,
                     listing.photoUrl(),
-                    "DigiReality Owner",
+                    "DigiReality" + OwnerSignalDetector.POSSIBLE_OWNER_MARKER,
                     listing.foundAt()
             ));
         }
@@ -169,11 +135,12 @@ public class DigiRealityParser {
                 diagnostics.bezrealitkyDuplicates++;
                 continue;
             }
-            if (hasAgencySignal(searchable)) {
+            var signal = OwnerSignalDetector.classify(searchable);
+            if (signal == OwnerSignalDetector.Signal.AGENCY) {
                 diagnostics.agencySignal++;
                 continue;
             }
-            if (!hasOwnerSignal(searchable)) {
+            if (signal != OwnerSignalDetector.Signal.POSSIBLE_OWNER) {
                 diagnostics.withoutOwnerSignal++;
                 diagnostics.addWithoutOwnerSample(title, description);
                 continue;
@@ -280,17 +247,6 @@ public class DigiRealityParser {
         boolean apartment = text.matches(".*\\bbyt(?:u|em|y)?\\b.*")
                 || text.matches(".*\\bpokoj(?:e)?\\b.*");
         return rental && apartment && !text.contains("prodej");
-    }
-
-    private boolean hasOwnerSignal(String text) {
-        return OWNER_SIGNALS.stream().anyMatch(text::contains);
-    }
-
-    private boolean hasAgencySignal(String text) {
-        String agencyCheckText = text
-                .replace("bez provize realitni kancelari", "")
-                .replace("bez provize rk", "");
-        return AGENCY_SIGNALS.stream().anyMatch(agencyCheckText::contains);
     }
 
     private String localityForRegion(RssListing listing, Region region) {

@@ -67,6 +67,16 @@ class DigiRealityParserTest {
     }
 
     @Test
+    void feeAloneAndAgencyClaimsCannotPassOwnerOnlyFeed() {
+        for (String description : java.util.List.of("Bez provize", "Bez provize RK",
+                "RK nabízí byt přímo od majitele", "Kontaktujte makléře, bez realitky")) {
+            assertThat(parser.parseRss(rss(item("Pronájem bytu 2+kk, Brno",
+                    "Cena: 18000 Kč, " + description, "https://www.digireality.cz/inzerat/test"))))
+                    .as(description).isEmpty();
+        }
+    }
+
+    @Test
     void returnsOnlyRequestedRegion() {
         var parsed = parser.parseRss(rss(item(
                 "Pronájem bytu 2+kk, Brno",
@@ -77,7 +87,16 @@ class DigiRealityParserTest {
         Region brno = region("BRNO", "Brno");
         Region praha = region("PRAHA", "Praha");
 
-        assertThat(parser.toListingsForRegion(parsed, brno)).hasSize(1);
+        var rows = parser.toListingsForRegion(parsed, brno);
+        assertThat(rows).hasSize(1);
+        var row = rows.getFirst();
+        assertThat(OwnerSignalDetector.visibleSource(row.source())).isEqualTo("DigiReality");
+        assertThat(OwnerSignalDetector.isPossibleOwnerListing(row)).isTrue();
+        assertThat(OwnerSignalDetector.isVerifiedOwnerListing(row)).isFalse();
+        var counts = com.yourapp.rentbot.service.dto.ListingSourceCounts.from(rows);
+        assertThat(counts.digireality()).isOne();
+        assertThat(counts.possibleOwner()).isOne();
+        assertThat(counts.verifiedOwner()).isZero();
         assertThat(parser.toListingsForRegion(parsed, praha)).isEmpty();
     }
 
