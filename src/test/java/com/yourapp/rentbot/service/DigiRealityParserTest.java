@@ -21,6 +21,17 @@ class DigiRealityParserTest {
     }
 
     @Test
+    void identifiesRoomInOwnerDescriptionDespiteApartmentHeadline() {
+        var rows = parser.parseRss(rss(item(
+                "Pronájem bytu 3+1, Brno",
+                "Cena: 8500 Kč, Jsem majitel, pronajímám pokoj.",
+                "https://www.digireality.cz/inzerat/room"
+        )));
+        assertThat(rows).hasSize(1);
+        assertThat(rows.getFirst().layout()).isEqualTo("ROOM");
+    }
+
+    @Test
     void acceptsStrictOwnerRental() {
         var listings = parser.parseRss(rss(item(
                 "Pronájem bytu 2+kk, 48 m², Brno",

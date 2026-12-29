@@ -34,9 +34,6 @@ public class DigiRealityParser {
 
     private static final String RSS_URL = "https://www.digireality.cz/Home/Rss";
     private static final Pattern PRICE_FIELD = Pattern.compile("(?iuU)\\bcena\\s*:\\s*");
-    private static final Pattern LAYOUT_PATTERN = Pattern.compile(
-            "(?iu)\\b(\\d+\\s*\\+\\s*(?:kk|1))\\b"
-    );
     private static final Pattern EMAIL_PATTERN = Pattern.compile("(?i)\\b[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}\\b");
     private static final Pattern PHONE_PATTERN = Pattern.compile("(?<!\\d)(?:\\+?\\d[\\d ()-]{7,}\\d)(?!\\d)");
     private static final int DIAGNOSTIC_SAMPLE_LIMIT = 3;
@@ -184,7 +181,7 @@ public class DigiRealityParser {
             diagnostics.withOwnerSignal++;
 
             int price = extractPrice(title + " " + description);
-            String layout = extractLayout(title + " " + description);
+            String layout = RentalText.layout(title, description);
             if (price < 3_000 || price > 60_000) {
                 diagnostics.invalidPrice++;
                 continue;
@@ -317,19 +314,6 @@ public class DigiRealityParser {
         String value = text.substring(field.end());
         // Keep the RSS field boundary so "Cena: dohodou" cannot borrow a later amount.
         return RentalText.PRICE.matcher(value).lookingAt() ? RentalText.price(value) : 0;
-    }
-
-    private String extractLayout(String text) {
-        String normalized = normalizeForMatch(text);
-        if (normalized.matches(".*\\b(pronajem|pronajmu|pronajimam)\\s+pokoj(?:e)?\\b.*")) {
-            return "ROOM";
-        }
-
-        Matcher matcher = LAYOUT_PATTERN.matcher(text == null ? "" : text);
-        if (!matcher.find()) {
-            return null;
-        }
-        return matcher.group(1).toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
     }
 
     private String extractPhoto(Element item) {

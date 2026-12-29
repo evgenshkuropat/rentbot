@@ -214,7 +214,7 @@ public class RealFreeParser {
                 rejectedInactive++;
                 continue;
             }
-            String disposition = extractLayout(title);
+            String disposition = RentalText.layout(title, card.text());
             String priceText = text(card, "div.font-bold");
             int price = RentalText.price(priceText);
             if (price <= 0) {

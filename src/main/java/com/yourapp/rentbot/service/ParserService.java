@@ -619,12 +619,7 @@ public class ParserService {
                 || "4+".equals(normalizedNeed)
                 || "4+kk".equals(normalizedNeed)
                 || "4+1".equals(normalizedNeed)) {
-            return normalizedListing.startsWith("4+")
-                    || normalizedListing.startsWith("5+")
-                    || normalizedListing.startsWith("6+")
-                    || normalizedListing.startsWith("7+")
-                    || normalizedListing.startsWith("8+")
-                    || normalizedListing.startsWith("9+");
+            return normalizedListing.matches("[4-9]\\+(?:kk|[1-9])");
         }
 
         return false;

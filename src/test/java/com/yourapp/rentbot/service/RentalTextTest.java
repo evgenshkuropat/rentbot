@@ -98,10 +98,26 @@ class RentalTextTest {
         assertThat(RentalText.price("120000 Kč")).isEqualTo(120000);
     }
 
+    @Test void explicitRoomOffersOverrideTheLayoutOfTheSurroundingFlat() {
+        for (String offer : List.of("Pronájem jednoho pokoje v bytě 3+1", "Hledáme spolubydlícího do 3+1",
+                "Nabízím k pronájmu samostatný neprůchozí pokoj", "Pronajímám pokoj", "Nabízíme spolubydlení")) {
+            assertThat(RentalText.layout(offer)).as(offer).isEqualTo("ROOM");
+            assertThat(RentalText.layout("Byt 3+1", offer)).as(offer).isEqualTo("ROOM");
+        }
+    }
+
+    @Test void roomDescriptionsAndSharingConditionsDoNotTurnFlatsIntoRooms() {
+        for (String description : List.of("obývací pokoj v bytě", "dětský pokoj v bytě", "není to spolubydlení",
+                "vhodné i pro spolubydlení", "spolubydlení není možné", "bez spolubydlení", "nejde o pronájem pokoje")) {
+            assertThat(RentalText.layout("Byt 2+kk, " + description)).as(description).isEqualTo("2+kk");
+        }
+    }
+
     @Test void recognizesApartmentsAndExplicitRoomOffers() {
         assertThat(RentalText.layout("Byt 2 + KK, obývací pokoj a ložnice")).isEqualTo("2+kk");
         assertThat(RentalText.layout("Byt 3kk", "Samostatný pokoj k pronájmu")).isEqualTo("3+kk");
         assertThat(RentalText.layout("Pronájem pokoje v bytě 3+1")).isEqualTo("ROOM");
+        assertThat(RentalText.layout("Praha - pokoj v bytě 3+1")).isEqualTo("ROOM");
         assertThat(RentalText.layout("Pokoj v bytě 2+kk")).isEqualTo("ROOM");
         assertThat(RentalText.layout("Samostatný pokoj, Brno")).isEqualTo("ROOM");
         assertThat(RentalText.layout("Byt 4+2")).isEqualTo("4+2");

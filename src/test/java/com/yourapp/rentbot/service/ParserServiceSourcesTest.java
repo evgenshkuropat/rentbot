@@ -50,6 +50,24 @@ class ParserServiceSourcesTest {
     }
 
     @Test
+    void manualAndScheduledSearchSeparateRoomsFlatsAndLargeLayouts() {
+        var parser = service(true, true);
+        var filter = filter("PRAHA", "Praha");
+        var room = identityRow("a", "Praha 2", RentalText.layout("3+1", "Pronajímám pokoj"), "3+1");
+        var one = identityRow("b", "Praha 2", "1+kk", "Byt 1+kk");
+        var two = identityRow("c", "Praha 2", "2 KK", "Byt 2kk");
+        var three = identityRow("d", "Praha 2", "3+1", "Byt 3+1");
+        var large = identityRow("e", "Praha 2", "5+2", "Byt 5+2");
+        var rows = List.of(room, one, two, three, large,
+                identityRow("f", "Praha 2", "4+1000", "Cena"), identityRow("g", "Praha 2", null, "Byt"));
+        java.util.Map.of("ROOM", room, "1", one, "2", two, "3", three, "4", large).forEach((category, expected) -> {
+            filter.setLayout(category);
+            assertThat(parser.filterForUser(rows, filter)).as(category).containsExactly(expected);
+            assertThat(parser.filterForScheduler(rows, filter).listings()).as(category).containsExactly(expected);
+        });
+    }
+
+    @Test
     void ownerFormCategoriesMatchOnlyTheRequestedLayoutInBothSearches() {
         var repo = mock(com.yourapp.rentbot.repo.OwnerListingRepo.class);
         var ownerService = new OwnerListingService(repo);

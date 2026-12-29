@@ -24,11 +24,20 @@ final class RentalText {
             "\\b(?:(?:za|na) (?:1 )?" + OTHER_UNIT + "|denni cena|tydenni cena|cena (?:denne|tydne|rocne))\\s*[:=-]?\\s*$");
     private static final Pattern RATE_AFTER = Pattern.compile(
             "^\\s*(?:/\\s*|za\\s+|na\\s+)?(?:1 )?" + OTHER_UNIT);
+    private static final String ROOM_NAME = "(?:(?:samostatny|nepruchozi|zarizeny|volny|jednoluzkovy|jeden) ){0,3}pokoj";
+    // Only an explicit offer can override a specific apartment layout in the headline.
+    private static final Pattern ROOM_OFFER = Pattern.compile(
+            "(?<!nejde o )(?<!nejedna se o )(?<!neni to )(?<!nikoli )(?<!ne )"
+                    + "\\b(?:(?:pronajem|podnajem) (?:(?:samostatneho|nepruchoziho|zarizeneho|volneho|jednoho) ){0,3}pokoje"
+                    + "|(?:pronajmu|pronajimam|nabizim|nabizime) (?:k pronajmu )?" + ROOM_NAME
+                    + "|(?:hledam|hledame|shanim|shanime) spolubydlici(?:ho)?"
+                    + "|(?:nabizim|nabizime) spolubydleni)\\b");
     private static final Pattern ROOM = Pattern.compile(
-            "\\b(?:pronajem (?:samostatneho |nepruchoziho |zarizeneho )?pokoje|pokoj (?:k pronajmu|v byte)"
-                    + "|(?:pronajmu|nabizim) (?:samostatny |nepruchozi |zarizeny )?pokoj)\\b"
-                    + "|^(?:samostatny |nepruchozi |zarizeny )?pokoj\\b");
+            "(?:^[^a-z0-9]*|[-–—,:|] *)" + ROOM_NAME + "\\b|\\bpokoj k pronajmu\\b");
     private static final Pattern SHARED = Pattern.compile("\\bspolubydleni\\b");
+    private static final Pattern SHARING_CONTEXT = Pattern.compile(
+            "\\b(?:ne|nikoli|bez|nejde o|nejedna se o|neni to|neni|nevhodn[ey] pro|vhodn[ey] (?:i )?pro) spolubydleni\\b"
+                    + "|\\bspolubydleni (?:ne|neni mozne|vylouceno)\\b");
     private static final Pattern UNRELATED = Pattern.compile(
             "^(?:poptavka\\b|(?:hledam|hledame|shanim|shanime|poptavam|poptavame) (?:si )?(?:byt\\b|pokoj\\b|pronajem\\b|podnajem\\b|bydleni\\b|[1-9]\\s*\\+)"
                     + "|(?:prodej|prodam|koupim|vymenim)\\b"
@@ -82,15 +91,18 @@ final class RentalText {
 
     static String layout(String title, String body) {
         String result = layout(title);
-        return result != null ? result : layout(body);
+        if (result == null) return layout(body);
+        if (!"ROOM".equals(result) && body != null && ROOM_OFFER.matcher(normalize(body)).find()) return "ROOM";
+        return result;
     }
 
     static String layout(String text) {
         if (text == null || text.isBlank()) return null;
         String label = normalize(text);
-        if (ROOM.matcher(label).find()) return "ROOM";
-        if (SHARED.matcher(label).find() && !label.matches(".*\\b(?:ne|nikoli|bez) spolubydleni\\b.*")
-                && !label.contains("nejde o spolubydleni") && !label.contains("nejedna se o spolubydleni")) return "ROOM";
+        if (ROOM_OFFER.matcher(label).find() || ROOM.matcher(label).find()) return "ROOM";
+        if (label.contains("spolubydleni") && SHARED.matcher(SHARING_CONTEXT.matcher(label).replaceAll(" ")).find()) {
+            return "ROOM";
+        }
         var match = LAYOUT.matcher(label);
         if (match.find()) return match.group(1) + "+" + (match.group(2) == null ? "kk" : match.group(2));
         if (label.contains("garson")) return "1+kk";

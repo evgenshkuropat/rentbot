@@ -180,10 +180,7 @@ public class IdnesParser {
             if (locality.isBlank()) locality = extractLocality(title);
             if (!locality.isBlank()) cardLocalityFilled++;
 
-            String layout = RentalText.layout(title);
-            if (layout == null) {
-                layout = RentalText.layout(wholeText);
-            }
+            String layout = RentalText.layout(title, wholeText);
 
             String photoUrl = extractPhoto(card);
 
