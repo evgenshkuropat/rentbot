@@ -104,6 +104,22 @@ class RepostHistoryTest {
         assertThat(next.sendIfNotSent(user, repost)).isTrue();
     }
 
+    @Test void districtVariantsRespectHistoryAndPriceForEachRecipient() {
+        var user = new UserFilter();
+        user.setActive(true);
+        user.setTelegramUserId(101L);
+        var original = flat("a", 15000, "Praha 10, Dlouhá 12", "Byt 2+kk 50 m²");
+        assertThat(service().sendIfNotSent(user, original)).isTrue();
+        var repost = flat("b", 15000, "Dlouha 12, Praha-10", "Byt 2kk 50.0 m2");
+        var cheaper = flat("c", 14000, repost.locality(), repost.title());
+        var changedSameLink = flat("a", 14000, original.locality(), original.title());
+        var differentUnit = flat("d", 15000, original.locality(), "Byt 50 m², č. bytu 3");
+        var matches = service().historyForUsers(List.of(101L, 102L),
+                List.of(repost, cheaper, changedSameLink, differentUnit));
+        assertThat(matches).containsOnlyKeys(101L);
+        assertThat(matches.get(101L)).containsExactlyInAnyOrder(repost.link(), changedSameLink.link());
+    }
+
     @Test void interruptedDeliverySurvivesRestartWithoutBeingCountedAsSuccess() {
         var user = new UserFilter();
         user.setActive(true);

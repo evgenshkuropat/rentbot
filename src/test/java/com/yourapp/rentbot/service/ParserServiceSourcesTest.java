@@ -388,6 +388,49 @@ class ParserServiceSourcesTest {
         verify(bazos, times(3)).fetchForCache(any());
     }
 
+    @Test
+    void fiveSourcesResolveToOneCardRegardlessOfDistrictAndLayoutFormatting() {
+        var parser = service(true, true);
+        var cards = List.of("Sreality", "iDNES", "Bezrealitky", "Bazoš", "RealFree").stream()
+                .map(source -> new ListingDto("Pronájem 2kk, 50,0 m²", 15000, "https://example.test/" + source,
+                        source.equals("RealFree") ? "2 KK" : "2+kk",
+                        switch (source) {
+                            case "Sreality" -> "Praha 10, Dlouhá 12/3";
+                            case "iDNES" -> "Dlouha 12 / 3, Praha-10";
+                            case "Bezrealitky" -> "Praha10, Dlouhá 12/3";
+                            case "Bazoš" -> "Praha – 10, Dlouhá 12/3";
+                            default -> "Dlouhá 12/3, Praha 10";
+                        }, "", source, null)).toList();
+        assertThat(parser.dedupeBySignature(cards)).containsExactly(cards.get(2));
+        assertThat(parser.dedupeBySignature(cards.reversed())).containsExactly(cards.get(2));
+    }
+
+    @Test
+    void preservesConflictingOrAmbiguousEvidence() {
+        var parser = service(false, false);
+        var base = identityRow("a", "Praha 1, Dlouhá 12", "2+kk", "Byt 50 m²");
+        for (String title : List.of("Byt 50 m², patro: 2", "Byt 50 m², podlaží 3",
+                "Číslo bytu 8, 50 m²", "Byt 3kk 50 m²", "Byt 45–50 m²",
+                "Byt 40 až 50 m²", "Byt 2+kk, balkon 50 m²")) {
+            var other = identityRow("b", base.locality(), base.layout(), title);
+            assertThat(parser.dedupeBySignature(List.of(base, other))).as(title).hasSize(2);
+        }
+        for (String locality : List.of("Praha 10, Dlouhá 12", "Praha 1, Dlouhá 12a",
+                "Praha 1, Dlouhá 12/1", "Praha 1, Dlouhá 12/2")) {
+            var other = identityRow("b", locality, base.layout(), base.title());
+            assertThat(parser.dedupeBySignature(List.of(base, other))).as(locality).hasSize(2);
+        }
+    }
+
+    @Test
+    void postalCodesMatchOnlyWithTheSameDigitsAndDistrict() {
+        var parser = service(false, false);
+        var original = identityRow("a", "Dlouhá 12, 110 00 Praha 1", "2+1", "Byt 2+1 - 50 m²");
+        var copy = identityRow("b", "11000 Praha-1, Dlouhá 12", "2+1", "Byt 50 m²");
+        var other = identityRow("c", "11001 Praha 1, Dlouhá 12", "2+1", "Byt 50 m²");
+        assertThat(parser.dedupeBySignature(List.of(original, copy, other))).containsExactly(original, other);
+    }
+
     private static ListingDto identityRow(String id, String address, String layout, String title) {
         return new ListingDto(title, 15000, "https://example.test/" + id, layout, address, "", "RealFree", null);
     }

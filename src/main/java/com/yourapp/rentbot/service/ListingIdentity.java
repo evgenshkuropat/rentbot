@@ -16,9 +16,16 @@ final class ListingIdentity {
             "^([a-z .'-]+?) (\\d+[a-z]?(?:/\\d+[a-z]?)?)$");
     private static final Pattern AREA = Pattern.compile(
             "(?<![\\d.,+])(\\d+(?:[.,]\\d+)?) *m[2²](?![\\p{L}\\p{N}])");
-    private static final Pattern LAYOUT = Pattern.compile("\\b[1-9]\\d? *\\+ *(?:kk|1)\\b");
+    private static final Pattern EXACT_LAYOUT = Pattern.compile("[1-9]\\d?\\+(?:kk|1)");
+    private static final Pattern LAYOUT = Pattern.compile("\\b[1-9]\\d? *(?:\\+ *(?:kk|[1-9])|kk)\\b");
+    private static final Pattern PRAHA_NUMBER = Pattern.compile(
+            "^praha *-? *([1-9]|1\\d|2[0-2])\\b");
+    private static final Pattern UNCERTAIN_AREA = Pattern.compile(
+            "(?:(?<![+\\d])\\d{1,4} *(?:-|az)|\\b(?:balkon|balkonu|terasa|terasy|sklep|sklepa|zahrada|zahrady|lodzie) *:?) *$");
     private static final Pattern UNIT = Pattern.compile(
             "\\b(?:byt(?:u)?|jednotka|jednotky) *(?:c\\.?|cislo|#) *\\d+[a-z0-9/-]*"
+            + "|\\b(?:c\\.?|cislo) (?:bytu|jednotky) *:? *\\d+[a-z0-9/-]*"
+            + "|\\b(?:patro|podlazi) *:? *\\d+\\b"
             + "|\\b\\d+\\.? *(?:patr[oea]|podlazi|n\\.? *p\\.?)\\b|\\bprizemi\\b");
 
     static String fingerprint(ListingDto row) {
@@ -36,23 +43,31 @@ final class ListingIdentity {
     static String signature(ListingDto row) {
         if (row.priceCzk() <= 0 || row.layout() == null || row.title() == null || row.locality() == null
                 || OwnerSignalDetector.isVerifiedOwnerListing(row)) return null;
-        String layout = fold(row.layout()).replace(" ", "");
-        if (!LAYOUT.matcher(layout).matches()) return null;
+        String layout = canonicalLayout(fold(row.layout()));
+        if (!EXACT_LAYOUT.matcher(layout).matches()) return null;
         String address = addressKey(row.locality());
         if (address == null) return null;
 
         String title = fold(row.title());
         var stated = LAYOUT.matcher(title);
         while (stated.find()) {
-            if (!layout.equals(stated.group().replace(" ", ""))) return null;
+            if (!layout.equals(canonicalLayout(stated.group()))) return null;
         }
         var area = AREA.matcher(title);
-        if (!area.find()) return null;
+        if (!area.find() || UNCERTAIN_AREA.matcher(title.substring(0, area.start())).find()) return null;
         BigDecimal size = new BigDecimal(area.group(1).replace(',', '.')).stripTrailingZeros();
         if (size.signum() <= 0 || area.find()) return null;
         // Keep explicit unit/floor information, including when only one advert provides it.
         List<String> details = UNIT.matcher(title).results().map(match -> match.group()).toList();
         return address + "|" + layout + "|" + size.toPlainString() + "|" + row.priceCzk() + "|" + details;
+    }
+
+    private static String canonicalLayout(String value) {
+        String compact = value.replace(" ", "");
+        if (compact.endsWith("kk") && !compact.contains("+")) {
+            return compact.substring(0, compact.length() - 2) + "+kk";
+        }
+        return compact;
     }
 
     private static String addressKey(String locality) {
@@ -63,7 +78,12 @@ final class ListingIdentity {
         boolean hasCity = false;
         for (String part : address.split(" *, *", -1)) {
             if (part.isBlank()) return null;
-            String city = part.replaceFirst("^\\d{3} *\\d{2} ", "").replaceFirst(" +\\d+\\b.*", "");
+            // Keep the postal code, city part and both house numbers when supplied.
+            part = part.replaceFirst("^(\\d{3}) (\\d{2}) ", "$1$2 ");
+            String place = part.replaceFirst("^\\d{5} ", "");
+            String normalized = PRAHA_NUMBER.matcher(place).replaceFirst("praha $1");
+            part = part.substring(0, part.length() - place.length()) + normalized;
+            String city = normalized.replaceFirst(" +\\d+\\b.*", "");
             if (knownCity(city) || knownCity(city.replaceFirst(" *-.*", ""))) {
                 hasCity = true;
             } else if (HOUSE.matcher(part).matches()) {
@@ -83,6 +103,6 @@ final class ListingIdentity {
     private static String fold(String value) {
         return Normalizer.normalize(value, Normalizer.Form.NFD)
                 .replaceAll("\\p{M}+", "").replaceAll("\\p{Cf}", "")
-                .toLowerCase(Locale.ROOT).replaceAll("[\\p{Z}\\s]+", " ").trim();
+                .toLowerCase(Locale.ROOT).replaceAll("[–—−]", "-").replaceAll("[\\p{Z}\\s]+", " ").trim();
     }
 }

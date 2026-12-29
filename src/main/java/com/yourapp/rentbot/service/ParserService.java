@@ -177,7 +177,8 @@ public class ParserService {
                 digi.size(), afterDedupeByLink, afterDedupeBySignature, realfree.size(),
                 ListingSourceCounts.empty(), ListingSourceCounts.empty()));
 
-        log.info("All listings region={} count={} durationMs={}", regionTitle(region), all.size(),
+        log.info("All listings region={} count={} mergedBySignature={} durationMs={}",
+                regionTitle(region), all.size(), afterDedupeByLink - afterDedupeBySignature,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
 
         return all;
