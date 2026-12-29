@@ -162,6 +162,7 @@ class PremiumNavigationTest {
             ReflectionTestUtils.setField(bot, "telegramClient", client);
             ReflectionTestUtils.setField(bot, "premiumMetricsService", metrics);
             ReflectionTestUtils.setField(bot, "premiumViewService", new PremiumViewService());
+            ReflectionTestUtils.setField(bot, "premiumPaymentService", mock(com.yourapp.rentbot.service.PremiumPaymentService.class));
             ReflectionTestUtils.setField(bot, "userFilterRepo", repo);
             var callback = mock(CallbackQuery.class);
             var message = mock(Message.class);
