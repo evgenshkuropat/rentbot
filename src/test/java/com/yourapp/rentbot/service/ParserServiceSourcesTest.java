@@ -471,6 +471,38 @@ class ParserServiceSourcesTest {
         assertThat(parser.dedupeBySignature(List.of(original, copy, other))).containsExactly(original, other);
     }
 
+    @Test
+    void keepsDistinctUnitCodesAndFloorSystemsAtOneAddress() {
+        var parser = service(false, false);
+        var rows = List.of("byt č. A12", "byt č. B12", "byt č. A.01", "byt č. A.02",
+                "byt č. 12 A", "byt č. 12 B", "byt č12", "byt č13", "byt č. 12 / 3", "byt č. 12 / 4",
+                "1. PP", "2. PP", "1. NP", "1. patro", "přízemí", "")
+                .stream().map(detail -> identityRow("id-" + detail, "Praha, Dlouhá 12", "2+kk",
+                        "Pronájem 2+kk 50 m², " + detail)).toList();
+        assertThat(parser.dedupeBySignature(rows)).containsExactlyElementsOf(rows);
+    }
+
+    @Test
+    void equivalentCzechUnitAndFloorSpellingsShareOneCard() {
+        var parser = service(false, false);
+        var rows = List.of("Byt č. A12, 50 m², 2. patro", "Patro: 2, číslo bytu A12, 50 m2",
+                "Jednotka č. A12, 2. patře, 50 m²").stream()
+                .map(title -> identityRow(title, "Praha 1, Dlouhá 12", "2+kk", title)).toList();
+        assertThat(parser.dedupeBySignature(rows)).containsExactly(rows.getFirst());
+    }
+
+    @Test
+    void ambiguousAreaOrRoomCannotHideAnEntireFlat() {
+        var parser = service(false, false);
+        var base = identityRow("a", "Praha 1, Dlouhá 12", "2+kk", "Byt 50 m²");
+        for (String title : List.of("Pokoj v bytě 2+kk 50 m²", "Spolubydlení v bytě 50 m²",
+                "Byt 2+kk s terasou 50 m²", "Byt 2+kk s balkonem 50 m²", "Byt se zahradou 50 m²",
+                "Byt 2+kk, cca 50 m²", "Byt 2+kk do 50 m²", "Byt 2+kk, 50 m² terasy")) {
+            var other = identityRow("b", base.locality(), base.layout(), title);
+            assertThat(parser.dedupeBySignature(List.of(base, other))).as(title).hasSize(2);
+        }
+    }
+
     private static ListingDto identityRow(String id, String address, String layout, String title) {
         return new ListingDto(title, 15000, "https://example.test/" + id, layout, address, "", "RealFree", null);
     }

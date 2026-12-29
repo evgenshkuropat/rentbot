@@ -21,12 +21,18 @@ final class ListingIdentity {
     private static final Pattern PRAHA_NUMBER = Pattern.compile(
             "^praha *-? *([1-9]|1\\d|2[0-2])\\b");
     private static final Pattern UNCERTAIN_AREA = Pattern.compile(
-            "(?:(?<![+\\d])\\d{1,4} *(?:-|az)|\\b(?:balkon|balkonu|terasa|terasy|sklep|sklepa|zahrada|zahrady|lodzie) *:?) *$");
+            "(?:(?<![+\\d])\\d{1,4} *(?:-|az)|\\b(?:cca\\.?|asi|priblizne|do|od|az|"
+            + "balkon(?:u|em)?|teras(?:a|y|ou)|sklep(?:a|em)?|zahrad(?:a|y|ou)|lodzie|lodzii) *:?) *$");
+    private static final Pattern ACCESSORY_AFTER = Pattern.compile(
+            "^ *(?:balkonu|terasy|sklepa|zahrady|lodzie)\\b");
     private static final Pattern UNIT = Pattern.compile(
-            "\\b(?:byt(?:u)?|jednotka|jednotky) *(?:c\\.?|cislo|#) *\\d+[a-z0-9/-]*"
-            + "|\\b(?:c\\.?|cislo) (?:bytu|jednotky) *:? *\\d+[a-z0-9/-]*"
-            + "|\\b(?:patro|podlazi) *:? *\\d+\\b"
-            + "|\\b\\d+\\.? *(?:patr[oea]|podlazi|n\\.? *p\\.?)\\b|\\bprizemi\\b");
+            "\\b(?:byt(?:u)?|jednotka|jednotky) *(?:c\\.|cislo\\b|#|c\\b|c(?=\\d)) *:? *"
+            + "|\\b(?:c\\.?|cislo) (?:bytu|jednotky) *:? *");
+    private static final Pattern UNIT_CODE = Pattern.compile(
+            "[a-z0-9]+(?:(?:[.-]| */ *)[a-z0-9]+)*(?: [a-z]\\b)?");
+    private static final Pattern FLOOR = Pattern.compile(
+            "\\b(patro|podlazi) *:? *(\\d+)\\b"
+            + "|\\b(\\d+)\\.? *(patr[oea]|podlazi|[np]\\.? *p)\\b|\\bprizemi\\b");
 
     static String fingerprint(ListingDto row) {
         String signature = signature(row);
@@ -49,16 +55,37 @@ final class ListingIdentity {
         if (address == null) return null;
 
         String title = fold(row.title());
+        String headlineLayout = RentalText.layout(title);
+        if (headlineLayout != null && !layout.equals(headlineLayout)) return null;
         var stated = LAYOUT.matcher(title);
         while (stated.find()) {
             if (!layout.equals(canonicalLayout(stated.group()))) return null;
         }
         var area = AREA.matcher(title);
         if (!area.find() || UNCERTAIN_AREA.matcher(title.substring(0, area.start())).find()) return null;
+        if (ACCESSORY_AFTER.matcher(title.substring(area.end())).find()) return null;
         BigDecimal size = new BigDecimal(area.group(1).replace(',', '.')).stripTrailingZeros();
         if (size.signum() <= 0 || area.find()) return null;
         // Keep explicit unit/floor information, including when only one advert provides it.
-        List<String> details = UNIT.matcher(title).results().map(match -> match.group()).toList();
+        List<String> details = new ArrayList<>();
+        var unit = UNIT.matcher(title);
+        while (unit.find()) {
+            var code = UNIT_CODE.matcher(title).region(unit.end(), title.length());
+            if (!code.lookingAt() || code.group().chars().noneMatch(Character::isDigit)) return null;
+            details.add("byt c. " + code.group().replaceAll(" */ *", "/"));
+        }
+        var floor = FLOOR.matcher(title);
+        while (floor.find()) {
+            if (floor.group(1) != null) {
+                details.add(floor.group(2) + ". " + floor.group(1));
+            } else if (floor.group(3) != null) {
+                String kind = floor.group(4).replace(".", "").replace(" ", "");
+                // Czech patro and NP are different numbering systems.
+                details.add(floor.group(3) + ". " + (kind.startsWith("patr") ? "patro" : kind));
+            } else {
+                details.add("prizemi");
+            }
+        }
         return address + "|" + layout + "|" + size.toPlainString() + "|" + row.priceCzk() + "|" + details;
     }
 

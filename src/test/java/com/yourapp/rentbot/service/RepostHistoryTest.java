@@ -212,6 +212,20 @@ class RepostHistoryTest {
         assertThat(history.countByTelegramUserIdAndPendingUntilIsNull(101L)).isOne();
     }
 
+    @Test void repostWithEquivalentUnitAndFloorDoesNotHideItsNeighbour() {
+        var user = new UserFilter();
+        user.setActive(true);
+        user.setTelegramUserId(101L);
+        var original = flat("a", 15000, "Praha, Dlouhá 12", "Byt č. A12, 50 m², 2. patro");
+        assertThat(service().sendIfNotSent(user, original)).isTrue();
+        var copy = flat("b", 15000, "Dlouha 12, Praha", "Patro: 2, číslo bytu A12, 50 m2");
+        var neighbour = flat("c", 15000, original.locality(), "Byt č. B12, 50 m², 2. patro");
+        var cheaper = flat("d", 14000, original.locality(), original.title());
+        var changed = flat("a", 14000, original.locality(), original.title());
+        assertThat(service().alreadySentLinks(101L, List.of(copy, neighbour, cheaper, changed)))
+                .containsExactlyInAnyOrder(copy.link(), changed.link());
+    }
+
     @Test void legacyRowsStillMatchOnlyTheirOwnLink() {
         var original = flat("a", 15000, "Praha, Dlouhá 12", "Byt 50 m²");
         var legacy = new SentLog();
