@@ -46,8 +46,6 @@ public interface SentLogRepo extends JpaRepository<SentLog, Long> {
 
     long countBySentAtAfterAndPendingUntilIsNull(Instant cutoff);
 
-    boolean existsByTelegramUserIdAndSentAtAfterAndPendingUntilIsNull(Long telegramUserId, Instant cutoff);
-
     long countByTelegramUserIdAndPendingUntilIsNull(Long telegramUserId);
 
     List<SentLog> findTop8ByTelegramUserIdAndPendingUntilIsNullOrderBySentAtDesc(Long telegramUserId);

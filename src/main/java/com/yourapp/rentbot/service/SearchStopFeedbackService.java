@@ -52,6 +52,7 @@ public class SearchStopFeedbackService {
         Instant cutoff = Instant.now().minusSeconds(30L * 24 * 3600);
         return "Причини зупинки за 30 днів (відповіді добровільні):\n"
                 + "Зареєстровано зупинок: " + repo.countByCreatedAtAfter(cutoff)
+                + "\nБез відповіді: " + repo.countByReasonIsNullAndCreatedAtAfter(cutoff)
                 + "\nЗнайшли житло: " + repo.countByReasonAndCreatedAtAfter("FOUND_HOME", cutoff)
                 + "\nПауза: " + repo.countByReasonAndCreatedAtAfter("PAUSE", cutoff)
                 + "\nНе підходять оголошення: " + repo.countByReasonAndCreatedAtAfter("IRRELEVANT", cutoff)

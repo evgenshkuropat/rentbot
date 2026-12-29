@@ -6,6 +6,8 @@ import com.yourapp.rentbot.i18n.Language;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.repository.query.Param;
 
 
@@ -97,6 +99,14 @@ public interface UserFilterRepo extends JpaRepository<UserFilter, Long> {
         left join fetch uf.regionGroup
         where uf.active = false
           and uf.onboarded = true
+          and uf.step = com.yourapp.rentbot.flow.FlowStep.CONFIRM
+          and not exists (
+              select f.id from SearchStopFeedback f
+              where f.telegramUserId = uf.telegramUserId
+                and f.reason in ('FOUND_HOME', 'TOO_MANY')
+                and f.id = (select max(lastStop.id) from SearchStopFeedback lastStop
+                            where lastStop.telegramUserId = uf.telegramUserId)
+          )
           and uf.region is not null
           and uf.layout is not null
           and (uf.premiumUntil is null or uf.premiumUntil <= :now)
@@ -121,14 +131,37 @@ public interface UserFilterRepo extends JpaRepository<UserFilter, Long> {
           and uf.onboarded = true
           and uf.region is not null
           and uf.layout is not null
-          and (
-              uf.searchStatusSentAt is null
-              or uf.searchStatusSentAt < :canSendAgainBefore
+          and uf.step = com.yourapp.rentbot.flow.FlowStep.CONFIRM
+          and (uf.searchStatusSentAt is null or uf.searchStatusSentAt < :freeSince)
+          and (uf.updatedAt is null or uf.updatedAt <= :freeSince
+               or (uf.premiumUntil > :now and uf.updatedAt <= :premiumSince))
+          and not exists (
+              select sl.id from SentLog sl
+              where sl.telegramUserId = uf.telegramUserId
+                and sl.pendingUntil is null and sl.sentAt > :freeSince
+                and (uf.premiumUntil is null or uf.premiumUntil <= :now or sl.sentAt > :premiumSince)
           )
-        order by uf.searchStatusSentAt asc nulls first
+        order by uf.searchStatusSentAt asc nulls first, uf.telegramUserId
     """)
-    List<UserFilter> findSearchStatusCandidates(@Param("canSendAgainBefore") Instant canSendAgainBefore,
+    List<UserFilter> findSearchStatusCandidates(@Param("now") Instant now,
+                                                @Param("freeSince") Instant freeSince,
+                                                @Param("premiumSince") Instant premiumSince,
                                                 Pageable pageable);
+
+    @Transactional
+    @Modifying
+    @Query("update UserFilter u set u.inactiveReactivationSentAt = :now where u.telegramUserId = :id")
+    void markInactiveReminder(@Param("id") Long id, @Param("now") Instant now);
+
+    @Transactional
+    @Modifying
+    @Query("update UserFilter u set u.searchStatusSentAt = :now where u.telegramUserId = :id")
+    void markSearchStatus(@Param("id") Long id, @Param("now") Instant now);
+
+    @Transactional
+    @Modifying
+    @Query("update UserFilter u set u.active = false, u.inactiveReactivationSentAt = :now where u.telegramUserId = :id and u.active = true")
+    void markStatusUnreachable(@Param("id") Long id, @Param("now") Instant now);
 
     long countBySearchStatusSentAtAfter(Instant cutoff);
 

@@ -1963,8 +1963,15 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 sendRegionsEntry(chatId, userId, msg(userId, "filter.start"));
                 return;
             }
+            if (fullFilter.isActive()) {
+                send(chatId, flowService.pretty(fullFilter, lang), Keyboards.mainMenuKeyboard(lang));
+                return;
+            }
+            if (fullFilter.getStep() != FlowStep.CONFIRM) {
+                sendRegionsEntry(chatId, userId, msg(userId, "filter.start"));
+                return;
+            }
             fullFilter.setActive(true);
-            fullFilter.setStep(FlowStep.CONFIRM);
             flowService.save(fullFilter);
             reactivationMetricsService.record(userId, ReactivationEvent.Type.ACTIVATED);
             send(chatId, reactivationActivatedText(lang), Keyboards.mainMenuKeyboard(lang));
@@ -2254,16 +2261,14 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 send(user.getTelegramUserId(),
                         inactiveReactivationText(user, userLang),
                         Keyboards.inactiveReactivationKeyboard(userLang));
-                user.setInactiveReactivationSentAt(now);
-                userFilterRepo.save(user);
+                userFilterRepo.markInactiveReminder(user.getTelegramUserId(), now);
                 reactivationMetricsService.record(user.getTelegramUserId(), ReactivationEvent.Type.SENT);
                 result.sent++;
             } catch (TelegramApiException e) {
                 if (isUnreachableTelegramUser(e.getMessage())) {
                     // Do not retry the same unreachable chat every evening. It is already inactive,
                     // so record the attempt and let the next batch continue with other users.
-                    user.setInactiveReactivationSentAt(now);
-                    userFilterRepo.save(user);
+                    userFilterRepo.markInactiveReminder(user.getTelegramUserId(), now);
                     result.deactivated++;
                 } else {
                     result.failed++;
@@ -2282,7 +2287,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         ReactivationResult result = new ReactivationResult();
         Instant now = Instant.now();
         List<UserFilter> candidates = userFilterRepo.findSearchStatusCandidates(
-                now.minus(java.time.Duration.ofDays(7)),
+                now, now.minus(java.time.Duration.ofDays(7)), now.minus(java.time.Duration.ofDays(4)),
                 PageRequest.of(0, limit)
         );
         result.checked = candidates.size();
@@ -2294,28 +2299,19 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 continue;
             }
 
-            boolean premiumUser = premiumService.isActive(user);
+            boolean premiumUser = user.getPremiumUntil() != null && user.getPremiumUntil().isAfter(now);
             int quietDays = premiumUser ? 4 : 7;
-            if (sentLogRepo.existsByTelegramUserIdAndSentAtAfterAndPendingUntilIsNull(
-                    targetUserId,
-                    now.minus(java.time.Duration.ofDays(quietDays)))) {
-                result.skipped++;
-                continue;
-            }
-
             Language userLang = user.getLanguage() != null ? user.getLanguage() : Language.UA;
             try {
                 send(targetUserId,
                         searchStatusText(user, premiumUser, quietDays, userLang),
                         Keyboards.searchStatusKeyboard(userLang));
-                user.setSearchStatusSentAt(now);
-                userFilterRepo.save(user);
+                userFilterRepo.markSearchStatus(targetUserId, now);
                 searchStatusMetricsService.record(targetUserId, SearchStatusEvent.Type.SENT);
                 result.sent++;
             } catch (TelegramApiException e) {
                 if (isUnreachableTelegramUser(e.getMessage())) {
-                    user.setActive(false);
-                    userFilterRepo.save(user);
+                    userFilterRepo.markStatusUnreachable(targetUserId, now);
                     result.deactivated++;
                 } else {
                     result.failed++;
@@ -2449,16 +2445,16 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         return switch (lang) {
             case RU -> "🔎 Я продолжаю искать варианты по вашему фильтру.\n\nЗа последние " + quietDays
-                    + " дней новых подходящих объявлений не появилось. Проверяю Sreality, Bezrealitky, Bazoš и объявления от владельцев. Как только найдётся подходящий вариант — сразу пришлю его."
+                    + (quietDays == 4 ? " дня" : " дней") + " я не отправлял вам новых объявлений. Проверяю Sreality, Bezrealitky, Bazoš и объявления от владельцев. Как только найдётся подходящий вариант — сразу пришлю его."
                     + premiumNote + "\n\n" + flowService.pretty(user, lang);
             case CZ -> "🔎 Stále hledám nabídky podle vašeho filtru.\n\nZa posledních " + quietDays
-                    + " dní se neobjevily žádné nové vhodné nabídky. Kontroluji Sreality, Bezrealitky, Bazoš a nabídky od majitelů. Jakmile najdu vhodnou nabídku, ihned ji pošlu."
+                    + " dní jsem vám neposlal žádné nové nabídky. Kontroluji Sreality, Bezrealitky, Bazoš a nabídky od majitelů. Jakmile najdu vhodnou nabídku, ihned ji pošlu."
                     + premiumNote + "\n\n" + flowService.pretty(user, lang);
-            case EN -> "🔎 I am still searching for listings that match your filter.\n\nNo new suitable listings appeared in the last " + quietDays
+            case EN -> "🔎 I am still searching for listings that match your filter.\n\nI haven’t sent you any new listings in the last " + quietDays
                     + " days. I am checking Sreality, Bezrealitky, Bazoš, and owner listings. As soon as a suitable listing appears, I will send it right away."
                     + premiumNote + "\n\n" + flowService.pretty(user, lang);
             default -> "🔎 Я продовжую шукати варіанти за вашим фільтром.\n\nЗа останні " + quietDays
-                    + " днів нових відповідних оголошень не з’явилося. Перевіряю Sreality, Bezrealitky, Bazoš та оголошення від власників. Щойно знайду відповідний варіант — одразу надішлю."
+                    + (quietDays == 4 ? " дні" : " днів") + " я не надсилав вам нових оголошень. Перевіряю Sreality, Bezrealitky, Bazoš та оголошення від власників. Щойно знайду відповідний варіант — одразу надішлю."
                     + premiumNote + "\n\n" + flowService.pretty(user, lang);
         };
     }

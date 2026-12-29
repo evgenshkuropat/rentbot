@@ -4,7 +4,10 @@ import jakarta.persistence.*;
 import java.time.Instant;
 
 @Entity
-@Table(name = "search_stop_feedback", indexes = @Index(name = "idx_stop_feedback_time", columnList = "created_at"))
+@Table(name = "search_stop_feedback", indexes = {
+        @Index(name = "idx_stop_feedback_time", columnList = "created_at"),
+        @Index(name = "idx_stop_feedback_user_id", columnList = "telegram_user_id,id")
+})
 public class SearchStopFeedback {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
