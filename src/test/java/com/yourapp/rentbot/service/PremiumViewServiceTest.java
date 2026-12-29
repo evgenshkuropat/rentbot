@@ -13,7 +13,7 @@ class PremiumViewServiceTest {
     @Test void compactOfferKeepsBenefitsBeforePaymentInstructions() {
         for (var lang : Language.values()) {
             String offer = view.paymentIntro(lang);
-            assertThat(offer).startsWith("⭐ PREMIUM — 350 ⭐")
+            assertThat(offer).startsWith("⭐ Premium — 350 ⭐")
                     .contains("💎", "✅", "🔎", "⚡", "🏠", "🔑")
                     .doesNotContain("FREE / PREMIUM", "%d");
             assertThat(offer.indexOf("💎")).isLessThan(offer.indexOf("✅"));
