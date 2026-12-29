@@ -53,7 +53,7 @@ class WelcomeNavigationTest {
         ReflectionTestUtils.setField(bot, "flowService", flow);
         ReflectionTestUtils.setField(bot, "messageService", messages);
         ReflectionTestUtils.setField(bot, "telegramClient", client);
-        ReflectionTestUtils.setField(bot, "searchCache", new java.util.HashMap<>());
+        ReflectionTestUtils.setField(bot, "searchCache", new InteractionCache<>(java.time.Duration.ofHours(6)));
         ReflectionTestUtils.setField(bot, "ownerListingFormHandler", mock(OwnerListingFormHandler.class));
     }
 
@@ -121,7 +121,7 @@ class WelcomeNavigationTest {
     }
 
     @Test void backMovesOneStepAndRepeatedOldButtonDoesNothing() throws Exception {
-        ReflectionTestUtils.setField(bot, "filterEditMode", new java.util.HashMap<>());
+        ReflectionTestUtils.setField(bot, "filterEditMode", new InteractionCache<>(java.time.Duration.ofHours(6)));
         filter.setStep(FlowStep.MAX_PRICE);
         filter.setLayout("2");
         click("SETUP:BACK:MAX_PRICE");
@@ -246,7 +246,7 @@ class WelcomeNavigationTest {
     void menuSearchKeepsInlineNavigationForEmptyResultsAndErrors() throws Exception {
         var parser = mock(ParserService.class);
         ReflectionTestUtils.setField(bot, "parserService", parser);
-        ReflectionTestUtils.setField(bot, "filterEditMode", new java.util.HashMap<>());
+        ReflectionTestUtils.setField(bot, "filterEditMode", new InteractionCache<>(java.time.Duration.ofHours(6)));
         when(parser.findNewListings(USER_ID)).thenReturn(List.of()).thenThrow(new java.io.IOException("offline"));
         click("MENU:NEW");
         assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "search.new.empty"));

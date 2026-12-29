@@ -40,7 +40,7 @@ class PremiumNavigationTest {
         ReflectionTestUtils.setField(bot, "userFilterRepo", repo);
         ReflectionTestUtils.setField(bot, "flowService", flow);
         ReflectionTestUtils.setField(bot, "messageService", messages);
-        ReflectionTestUtils.setField(bot, "filterEditMode", new java.util.HashMap<>());
+        ReflectionTestUtils.setField(bot, "filterEditMode", new InteractionCache<>(java.time.Duration.ofHours(6)));
         ReflectionTestUtils.setField(bot, "searchStopFeedbackService", feedback);
         var callback = mock(CallbackQuery.class);
         var message = mock(Message.class);

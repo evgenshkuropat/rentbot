@@ -59,6 +59,28 @@ class OwnerListingFormHandlerTest {
     }
 
     @Test
+    void abandonedFormExpiresButEditingRestartsItsIdleTimeout() {
+        var clock = new java.util.concurrent.atomic.AtomicLong();
+        var lifetime = java.time.Duration.ofDays(1);
+        var handler = new OwnerListingFormHandler(
+                new OwnerListingInputParser(regions), new OwnerListingMessages(), ownerListings);
+        org.springframework.test.util.ReflectionTestUtils.setField(handler, "drafts",
+                new InteractionCache<OwnerListingDraft>(lifetime, clock::get));
+        handler.start(1L, "abandoned", Language.EN);
+        handler.start(2L, "editing", Language.EN);
+        clock.set(lifetime.toNanos() - 1);
+        assertThat(handler.hasDraft(1L)).isTrue();
+        handler.handleText(2L, "Unknown city", Language.EN);
+        clock.incrementAndGet();
+        handler.cleanupExpiredDrafts();
+        assertThat(handler.hasDraft(1L)).isFalse();
+        assertThat(handler.hasDraft(2L)).isTrue();
+        clock.addAndGet(lifetime.toNanos());
+        assertThat(handler.hasDraft(2L)).isFalse();
+        org.mockito.Mockito.verifyNoInteractions(ownerListings);
+    }
+
+    @Test
     void doesNotAcceptPhotoBeforeItsStep() {
         OwnerListingFormHandler handler = new OwnerListingFormHandler(
                 new OwnerListingInputParser(regions), new OwnerListingMessages(), ownerListings);

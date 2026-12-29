@@ -8,12 +8,12 @@ import com.yourapp.rentbot.service.OwnerListingMessages;
 import com.yourapp.rentbot.service.OwnerListingService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
 /** Owns the temporary owner-listing form and its state transitions. */
 @Component
@@ -28,7 +28,7 @@ class OwnerListingFormHandler {
         static Result submitted(String text, OwnerListing listing) { return new Result(text, ReplyKeyboard.PERSISTENT, listing); }
     }
 
-    private final Map<Long, OwnerListingDraft> drafts = new ConcurrentHashMap<>();
+    private final InteractionCache<OwnerListingDraft> drafts = new InteractionCache<>(Duration.ofDays(1));
     private final OwnerListingInputParser inputParser;
     private final OwnerListingMessages messages;
     private final OwnerListingService ownerListings;
@@ -49,7 +49,12 @@ class OwnerListingFormHandler {
     }
 
     boolean hasDraft(long userId) {
-        return drafts.containsKey(userId);
+        return drafts.get(userId) != null;
+    }
+
+    @Scheduled(fixedDelayString = "${rentbot.cache.cleanup-delay-ms:3600000}")
+    void cleanupExpiredDrafts() {
+        drafts.cleanup();
     }
 
     void discard(long userId) {
@@ -62,7 +67,7 @@ class OwnerListingFormHandler {
     }
 
     Result handleText(long userId, String text, Language language) {
-        OwnerListingDraft draft = drafts.get(userId);
+        OwnerListingDraft draft = drafts.getAndTouch(userId);
         if (draft == null) {
             return Result.persistent(messages.draftNotReady(language));
         }
@@ -81,7 +86,7 @@ class OwnerListingFormHandler {
     }
 
     Result handlePhoto(long userId, String photoFileId, Language language) {
-        OwnerListingDraft draft = drafts.get(userId);
+        OwnerListingDraft draft = drafts.getAndTouch(userId);
         if (draft == null) {
             return null;
         }
@@ -97,7 +102,7 @@ class OwnerListingFormHandler {
     }
 
     Result submit(long userId, Language language) {
-        OwnerListingDraft draft = drafts.get(userId);
+        OwnerListingDraft draft = drafts.getAndTouch(userId);
         if (draft == null || !draft.readyToPublish()) {
             return Result.persistent(messages.draftNotReady(language));
         }

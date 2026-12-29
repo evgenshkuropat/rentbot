@@ -64,12 +64,11 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 
 import java.io.InputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import static com.yourapp.rentbot.service.AdminStatisticsMessages.formatInstant;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -122,11 +121,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private final AtomicBoolean premiumExpiryReminderAutoRunning = new AtomicBoolean(false);
     private final AtomicBoolean premiumSecondSearchReminderAutoRunning = new AtomicBoolean(false);
 
-    private static final long INTERACTION_CACHE_TTL_MILLIS = 6 * 60 * 60 * 1000L;
-
-    private record SearchPage(List<ListingDto> rows, int index, String id, long createdAt) {}
-    private final Map<Long, SearchPage> searchCache = new HashMap<>();
-    private final Map<Long, String> filterEditMode = new HashMap<>();
+    private record SearchPage(List<ListingDto> rows, int index, String id) {}
+    private final InteractionCache<SearchPage> searchCache = new InteractionCache<>(Duration.ofHours(6));
+    private final InteractionCache<String> filterEditMode = new InteractionCache<>(Duration.ofHours(6));
     private static final String EDIT_CITY = "CITY";
     private static final String EDIT_DISTRICT = "DISTRICT";
     private static final String EDIT_LAYOUT = "LAYOUT";
@@ -1289,8 +1286,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         if (data.startsWith("LISTING:")) {
             SearchPage page = searchCache.get(userId);
-            if (page == null || System.currentTimeMillis() - page.createdAt() >= INTERACTION_CACHE_TTL_MILLIS) {
-                searchCache.remove(userId);
+            if (page == null) {
                 send(chatId, msg(userId, "search.results.saved.empty"), Keyboards.mainMenuKeyboard(lang));
                 return;
             }
@@ -1301,7 +1297,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(lang));
                 return;
             }
-            showPage(chatId, userId, page.rows(), target, direction, page.createdAt());
+            showPage(chatId, userId, page.rows(), target, direction, page);
             return;
         }
 
@@ -1491,7 +1487,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                         Keyboards.editFilterKeyboard(hasDistricts(fullFilter), lang));
 
                 case EDIT_CITY -> {
-                    filterEditMode.put(userId, EDIT_CITY);
+                    filterEditMode.remove(userId);
                     fullFilter.setActive(false);
                     fullFilter.setStep(FlowStep.CITY);
                     flowService.save(fullFilter);
@@ -1912,9 +1908,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         var request = command.get();
         switch (request.type()) {
             case ADMIN -> {
-                cleanupExpiredInteractionCaches();
-                int results = searchCache.values().stream().mapToInt(page -> page.rows().size()).sum();
-                var report = adminStatistics.summary(searchCache.size(), results);
+                var pages = searchCache.snapshot();
+                int results = pages.stream().mapToInt(page -> page.rows().size()).sum();
+                var report = adminStatistics.summary(pages.size(), results);
                 send(chatId, report.text(), keyboard);
                 send(chatId, adminStatistics.diagnostics(report.premiumCutoff()), null);
             }
@@ -2129,8 +2125,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     }
 
     private void startPagedSearch(long chatId, long userId, List<ListingDto> listings) throws TelegramApiException {
-        cleanupExpiredInteractionCaches();
-        showPage(chatId, userId, listings, 0, 1, System.currentTimeMillis());
+        showPage(chatId, userId, listings, 0, 1, null);
     }
 
     private void resumeSetup(long chatId, long userId, UserFilter f, Language lang) throws TelegramApiException {
@@ -2411,7 +2406,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
     }
 
     private void showPage(long chatId, long userId, List<ListingDto> rows, int index,
-                          int direction, long createdAt) throws TelegramApiException {
+                          int direction, SearchPage previous) throws TelegramApiException {
         var listings = new java.util.ArrayList<>(rows);
         while (!listings.isEmpty() && !availableInManualSearch(listings.get(index))) {
             listings.remove(index);
@@ -2426,7 +2421,9 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         String id = java.util.UUID.randomUUID().toString();
         // Keep the previous buttons usable when sending the replacement card fails.
         sendListingCard(chatId, userId, listings.get(index), index, listings.size(), id);
-        searchCache.put(userId, new SearchPage(listings, index, id, createdAt));
+        SearchPage next = new SearchPage(List.copyOf(listings), index, id);
+        if (previous == null) searchCache.put(userId, next);
+        else searchCache.replaceIfCurrent(userId, previous, next);
     }
 
     private void showFavorites(long chatId, long userId) throws TelegramApiException {
@@ -2636,10 +2633,10 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         return OwnerSignalDetector.visibleSource(source);
     }
 
-    private void cleanupExpiredInteractionCaches() {
-        long cutoff = System.currentTimeMillis() - INTERACTION_CACHE_TTL_MILLIS;
-
-        searchCache.values().removeIf(page -> page.createdAt() <= cutoff);
+    @Scheduled(fixedDelayString = "${rentbot.cache.cleanup-delay-ms:3600000}")
+    void cleanupExpiredInteractionCaches() {
+        searchCache.cleanup();
+        filterEditMode.cleanup();
     }
 
     private void sendListingCard(long chatId, long userId, ListingDto l, int index, int total, String pageId) throws TelegramApiException {
