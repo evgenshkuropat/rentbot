@@ -8,7 +8,7 @@ import java.time.Instant;
         @Index(name = "idx_premium_payment_user_status_id", columnList = "telegram_user_id, status, id")
 })
 public class PremiumPaymentRequest {
-    public enum Status { PENDING, APPROVED, REJECTED }
+    public enum Status { OPEN, PENDING, APPROVED, REJECTED }
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(name = "telegram_user_id", nullable = false) private Long telegramUserId;
     @Column(name = "payment_method", nullable = false) private String paymentMethod;

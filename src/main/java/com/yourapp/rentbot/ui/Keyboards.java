@@ -434,6 +434,24 @@ public class Keyboards {
         }, "PREMIUM:SETUP")))).build();
     }
 
+    public static InlineKeyboardMarkup transferActions(Language lang, long id) {
+        String paid = switch (lang) {
+            case RU -> "Я оплатил"; case UA -> "Я сплатив"; case CZ -> "Zaplaceno"; case EN -> "I paid";
+        };
+        return InlineKeyboardMarkup.builder().keyboard(List.of(
+                new InlineKeyboardRow(button("✅ " + paid, "BANK:PAID:" + id)),
+                new InlineKeyboardRow(button("⬅️", "BANK:OPEN")))).build();
+    }
+
+    public static InlineKeyboardMarkup paymentChoices(List<String> methods, com.yourapp.rentbot.service.PremiumViewService view) {
+        var rows = new ArrayList<InlineKeyboardRow>();
+        for (String method : methods) rows.add(new InlineKeyboardRow(
+                button(view.paymentMethodTitle(method) + " · 99 Kč", "BANK:METHOD:" + method)));
+        rows.add(new InlineKeyboardRow(button("⭐ Telegram Stars · " + view.STARS, "PREMIUM:STARS")));
+        rows.add(new InlineKeyboardRow(button("⬅️ Premium", "PREMIUM:REQUEST")));
+        return InlineKeyboardMarkup.builder().keyboard(rows).build();
+    }
+
     public static InlineKeyboardMarkup premiumPaymentMethodsKeyboard(Language lang) {
         String pay = switch (lang) {
             case RU -> "Оплатить";

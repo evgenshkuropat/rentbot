@@ -30,6 +30,7 @@ import com.yourapp.rentbot.service.OwnerListingModerationService;
 import com.yourapp.rentbot.service.ParserService;
 import com.yourapp.rentbot.service.PremiumService;
 import com.yourapp.rentbot.service.PremiumPaymentService;
+import com.yourapp.rentbot.service.PremiumTransfers;
 import com.yourapp.rentbot.service.StarPaymentService;
 import org.telegram.telegrambots.meta.api.methods.AnswerPreCheckoutQuery;
 import org.telegram.telegrambots.meta.api.objects.payments.PreCheckoutQuery;
@@ -97,6 +98,8 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private final SupportMetricsService supportMetricsService;
     private final PremiumService premiumService;
     private final StarPaymentService starPayments;
+    @org.springframework.beans.factory.annotation.Autowired
+    private PremiumTransfers transfers;
     private final PremiumPaymentService premiumPaymentService;
     private final PremiumMetricsService premiumMetricsService;
     private final com.yourapp.rentbot.service.SearchStopFeedbackService searchStopFeedbackService;
@@ -936,8 +939,23 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
+        if (data.startsWith("BANK:") || data.equals("PREMIUM:PAY")) {
+            if (chatId != userId) return;
+
+            handlePaymentChoice(chatId, data, getUserLanguage(userId));
+
+            if (data.equals("PREMIUM:PAY")) {
+                premiumMetricsService.record(
+                        userId, PremiumEvent.Type.OPENED
+                );
+            }
+
+            disableInlineKeyboard(update);
+            return;
+        }
+
         boolean premiumEntry = switch (data) {
-            case "PREMIUM:REQUEST", "PREMIUM:PAY", "PREMIUM:SEARCH_INFO", "PREMIUM:CONTEXTUAL_OFFER" -> true;
+            case "PREMIUM:REQUEST", "PREMIUM:SEARCH_INFO", "PREMIUM:CONTEXTUAL_OFFER" -> true;
             default -> data.startsWith("PREMIUM:METHOD:");
         };
         boolean searchEdit = data.startsWith("PREMIUM:REGION:") || data.startsWith("PREMIUM:GROUP:")
@@ -991,6 +1009,10 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         if (data.equals("PREMIUM:STARS")) {
             if (chatId != userId) return;
+            if (premiumPaymentService != null && premiumPaymentService.pending(userId)) {
+                send(chatId, PremiumTransfers.pending(lang), null);
+                return;
+            }
             premiumMetricsService.record(userId, PremiumEvent.Type.STARS_CLICKED);
             try {
                 telegramClient.execute(starPayments.issue(userId, lang));
@@ -2385,6 +2407,55 @@ Please verify the information yourself — the bot only shares a useful source.
             searchCache.remove(userId);
             send(chatId, premiumViewService.searchReady(lang, saved.get()), Keyboards.premiumSearchActionsKeyboard(lang));
         }
+    }
+
+    private List<String> transferMethods() {
+        return adminId > 0 && transfers != null ? transfers.methods() : List.of();
+    }
+
+    private void handlePaymentChoice(long chat, String data, Language lang) throws TelegramApiException {
+        var methods = transferMethods();
+        if (data.startsWith("BANK:PAID:")) {
+            Long id = parseLongOrNull(data.substring("BANK:PAID:".length()));
+            var request = id == null || methods.isEmpty() ? null : premiumPaymentService.submit(chat, id).orElse(null);
+            if (request == null) {
+                send(chat, premiumPaymentService.pending(chat) ? PremiumTransfers.pending(lang) : premiumViewService.paymentSupport(lang), null);
+                return;
+            }
+            premiumMetricsService.record(chat, PremiumEvent.Type.REQUEST_SUBMITTED);
+            try {
+                send(adminId, premiumPaymentRequestText(request), Keyboards.premiumPaymentAdminKeyboard(id));
+            } catch (TelegramApiException e) {
+                log.warn("Premium request {} saved but admin notification failed", id);
+            }
+            send(chat, PremiumTransfers.pending(lang) + " · VS " + id, null);
+            return;
+        }
+        if (premiumPaymentService.pending(chat)) {
+            send(chat, PremiumTransfers.pending(lang), null);
+            return;
+        }
+        if (data.startsWith("BANK:METHOD:")) {
+            String method = data.substring("BANK:METHOD:".length());
+            if (methods.contains(method)) {
+                var request = premiumPaymentService.open(chat, method).orElse(null);
+                if (request == null) {
+                    send(chat, PremiumTransfers.pending(lang), null);
+                    return;
+                }
+                send(chat, premiumViewService.paymentMethodTitle(method) + transfers.instructions(lang, method, request.getId()),
+                        Keyboards.transferActions(lang, request.getId()));
+                premiumMetricsService.record(chat, PremiumEvent.Type.PAYMENT_METHOD_SELECTED);
+                return;
+            }
+        }
+        String title = switch (lang) {
+            case UA -> "Оплата Premium на 30 днів";
+            case RU -> "Оплата Premium на 30 дней";
+            case CZ -> "Platba za Premium na 30 dní";
+            case EN -> "Payment for 30 days of Premium";
+        };
+        send(chat, "💎 " + title, Keyboards.paymentChoices(methods, premiumViewService));
     }
 
     private void sendPremiumIntro(long chatId, long userId, Language lang) throws TelegramApiException {

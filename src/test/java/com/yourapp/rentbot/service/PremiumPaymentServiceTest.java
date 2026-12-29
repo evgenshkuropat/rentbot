@@ -37,8 +37,8 @@ class PremiumPaymentServiceTest {
         user.setTelegramUserId(17L);
         PremiumPaymentService service = new PremiumPaymentService(paymentRequests, users, premiumService);
 
-        when(paymentRequests.findById(5L)).thenReturn(Optional.of(request));
-        when(users.findFullById(17L)).thenReturn(Optional.of(user));
+        when(paymentRequests.lockRequest(5L)).thenReturn(Optional.of(request));
+        when(users.lockForPayment(17L)).thenReturn(Optional.of(user));
 
         assertThat(service.approve(5L)).contains(17L);
         assertThat(service.approve(5L)).isEmpty();
@@ -54,7 +54,7 @@ class PremiumPaymentServiceTest {
         request.setTelegramUserId(18L);
         PremiumPaymentService service = new PremiumPaymentService(paymentRequests, users, premiumService);
 
-        when(paymentRequests.findById(6L)).thenReturn(Optional.of(request));
+        when(paymentRequests.lockRequest(6L)).thenReturn(Optional.of(request));
 
         assertThat(service.reject(6L)).contains(18L);
         assertThat(service.reject(6L)).isEmpty();
