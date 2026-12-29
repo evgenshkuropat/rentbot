@@ -524,6 +524,42 @@ class ParserServiceSourcesTest {
     }
 
     @Test
+    void pragueOuterDistrictNamesAndExplicitNumbersAgreeAcrossSearchModes() {
+        var parser = service(true, true);
+        var filter = filter("PRAHA", "Praha");
+        var group = new com.yourapp.rentbot.domain.RegionGroup();
+        filter.setRegionGroup(group);
+        group.setCode("PRAHA_11_15");
+        var modrany = row("A", "Praha-Modřany", 15000);
+        assertThat(parser.filterForUser(List.of(modrany, row("B", "Praha 4 - Modřany", 15000)), filter))
+                .containsExactly(modrany);
+        var names = List.of("Radotín", "Řepy", "Letňany", "Kbely", "Horní Počernice", "Újezd nad Lesy", "Uhříněves");
+        for (int i = 0; i < names.size(); i++) {
+            group.setCode(i < 3 ? "PRAHA_16_18" : "PRAHA_19_22");
+            var right = row("A", "Praha – " + names.get(i), 15000);
+            var rows = List.of(right, row("B", "Praha 9 - Letňany", 15000),
+                    row("C", "Praha 110 00", 15000), row("D", "Praha-východ", 15000));
+            assertThat(parser.filterForUser(rows, filter)).containsExactly(right);
+            assertThat(parser.filterForScheduler(rows, filter).listings()).containsExactly(right);
+        }
+    }
+
+    @Test
+    void districtQualifierDoesNotTurnEastBrnoIntoCenter() {
+        var parser = service(true, true);
+        var filter = filter("BRNO", "Brno");
+        var group = new com.yourapp.rentbot.domain.RegionGroup();
+        filter.setRegionGroup(group);
+        var rows = List.of(row("A", "Brno-Židenice, okres Brno-město", 15000));
+        group.setCode("BRNO_CENTER");
+        assertThat(parser.filterForUser(rows, filter)).isEmpty();
+        assertThat(parser.filterForScheduler(rows, filter).listings()).isEmpty();
+        group.setCode("BRNO_EAST");
+        assertThat(parser.filterForUser(rows, filter)).isEqualTo(rows);
+        assertThat(parser.filterForScheduler(rows, filter).listings()).isEqualTo(rows);
+    }
+
+    @Test
     void brnoDistrictsDoNotOverlapOnPartialName() {
         var parser = service(true, true);
         var filter = filter("BRNO", "Brno");
@@ -532,7 +568,11 @@ class ParserServiceSourcesTest {
         var east = row("A", "Brno - Brněnské Ivanovice", 15000);
         var west = row("B", "Brno-Ivanovice", 15000);
         var center = row("C", "Brno-střed", 15000);
-        var rows = List.of(east, west, center);
+        var south = row("D", "Brno–jih", 15000);
+        var rows = List.of(east, west, center, south);
+        group.setCode("BRNO_SOUTH");
+        assertThat(parser.filterForUser(rows, filter)).containsExactly(south);
+        assertThat(parser.filterForScheduler(rows, filter).listings()).containsExactly(south);
         group.setCode("BRNO_WEST");
         assertThat(parser.filterForUser(rows, filter)).containsExactly(west);
         group.setCode("BRNO_EAST");

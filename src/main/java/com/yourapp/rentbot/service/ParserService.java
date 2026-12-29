@@ -376,7 +376,8 @@ public class ParserService {
     private boolean matchesRegion(ListingDto dto, String regionTitle, String regionCode) {
         if (dto == null) return false;
 
-        return CitySearchScope.matches(dto.locality(), regionTitle);
+        String city = regionTitle == null || regionTitle.isBlank() ? regionCode : regionTitle;
+        return CitySearchScope.matches(dto.locality(), city);
     }
 
     /** Warm only Bazos in fair order; user notification order remains unchanged. */
@@ -482,7 +483,7 @@ public class ParserService {
             case "BRNO_EAST" -> containsAny(normalized,
                     "zidenice", "cernovice", "vinohrady", "lisen", "slatina", "turany", "brnenske ivanovice", "holasky", "dvorska");
             case "BRNO_SOUTH" -> containsAny(normalized,
-                    "bohunice", "stary liskovec", "novy liskovec", "strellice", "chrlice", "prizrenice");
+                    "brno jih", "bohunice", "stary liskovec", "novy liskovec", "strellice", "chrlice", "prizrenice");
             case "BRNO_WEST" -> containsAny(normalized.replace("brnenske ivanovice", ""),
                     "bystrc", "komin", "jundrov", "kohoutovice", "bosonohy", "ivanovice", "jehnice");
             default -> false;
@@ -490,13 +491,7 @@ public class ParserService {
     }
 
     private boolean isBrnoListing(String locality) {
-        if (locality == null || locality.isBlank()) {
-            return false;
-        }
-        String normalized = normalizeLocality(locality);
-        return normalized.contains("brno") || containsAny(normalized,
-                "zabovresky", "kralovo pole", "zidenice", "cernovice", "vinohrady", "lisen", "slatina",
-                "bystrc", "bohunice", "stary liskovec", "novy liskovec", "komin", "jundrov", "kohoutovice");
+        return CitySearchScope.matches(locality, "Brno");
     }
 
     private static boolean containsPlace(String text, String name) {
@@ -518,52 +513,7 @@ public class ParserService {
     }
 
     private boolean isPrahaListing(String locality) {
-        if (locality == null || locality.isBlank()) return false;
-
-        String lower = normalizeLocality(locality);
-
-        return lower.contains("praha")
-                || lower.contains("zizkov")
-                || lower.contains("vinohrady")
-                || lower.contains("vrsovice")
-                || lower.contains("nusle")
-                || lower.contains("letnany")
-                || lower.contains("holesovice")
-                || lower.contains("smichov")
-                || lower.contains("chodov")
-                || lower.contains("stodulky")
-                || lower.contains("dejvice")
-                || lower.contains("karlin")
-                || lower.contains("liben")
-                || lower.contains("kobylisy")
-                || lower.contains("prosek")
-                || lower.contains("vysocany")
-                || lower.contains("troja")
-                || lower.contains("michle")
-                || lower.contains("branik")
-                || lower.contains("modrany")
-                || lower.contains("krc")
-                || lower.contains("hlubocepy")
-                || lower.contains("bubenec")
-                || lower.contains("ruzyne")
-                || lower.contains("stresovice")
-                || lower.contains("vokovice")
-                || lower.contains("suchdol")
-                || lower.contains("brevnov")
-                || lower.contains("bohnice")
-                || lower.contains("cimice")
-                || lower.contains("hrdlorezy")
-                || lower.contains("strasnice")
-                || lower.contains("zabehlice")
-                || lower.contains("haje")
-                || lower.contains("cerny most")
-                || lower.contains("hostavice")
-                || lower.contains("hostivar")
-                || lower.contains("mecholupy")
-                || lower.contains("podoli")
-                || lower.contains("zlicin")
-                || lower.contains("kunratice")
-                || lower.contains("dablice");
+        return CitySearchScope.matches(locality, "Praha");
     }
 
     private static final java.util.regex.Pattern PRAHA_DISTRICT =
@@ -584,7 +534,7 @@ public class ParserService {
         if (containsPlace(lower, "vysehrad")) return 2;
         if (containsPlace(lower, "zizkov")) return 3;
         if (containsPlace(lower, "jarov")) return 3;
-        if (containsPlace(lower, "modrany")) return 4;
+        if (containsPlace(lower, "modrany")) return 12;
         if (containsPlace(lower, "branik")) return 4;
         if (containsPlace(lower, "krc")) return 4;
         if (containsPlace(lower, "michle")) return 4;
@@ -610,7 +560,6 @@ public class ParserService {
         if (containsPlace(lower, "kobylisy")) return 8;
         if (containsPlace(lower, "dablice")) return 8;
         if (containsPlace(lower, "vysocany")) return 9;
-        if (containsPlace(lower, "letnany")) return 9;
         if (containsPlace(lower, "prosek")) return 9;
         if (containsPlace(lower, "hloubetin")) return 9;
         if (containsPlace(lower, "hrdlorezy")) return 9;
@@ -627,6 +576,13 @@ public class ParserService {
         if (containsPlace(lower, "horni mecholupy")) return 15;
         if (containsPlace(lower, "dolni mecholupy")) return 15;
         if (containsPlace(lower, "mecholupy")) return 15;
+        if (containsPlace(lower, "radotin")) return 16;
+        if (containsPlace(lower, "repy")) return 17;
+        if (containsPlace(lower, "letnany")) return 18;
+        if (containsPlace(lower, "kbely")) return 19;
+        if (containsPlace(lower, "horni pocernice")) return 20;
+        if (containsPlace(lower, "ujezd nad lesy")) return 21;
+        if (containsPlace(lower, "uhrineves")) return 22;
 
         return -1;
     }
@@ -690,28 +646,8 @@ public class ParserService {
     private String normalizeLocality(String s) {
         if (s == null || s.isBlank()) return null;
 
-        return s.toLowerCase()
-                .replace('ě', 'e')
-                .replace('š', 's')
-                .replace('č', 'c')
-                .replace('ř', 'r')
-                .replace('ž', 'z')
-                .replace('ý', 'y')
-                .replace('á', 'a')
-                .replace('í', 'i')
-                .replace('é', 'e')
-                .replace('ů', 'u')
-                .replace('ú', 'u')
-                .replace('ň', 'n')
-                .replace('ď', 'd')
-                .replace('ť', 't')
-                .replace('ľ', 'l')
-                .replace('ĺ', 'l')
-                .replace('ó', 'o')
-                .replace('?', ' ')
-                .replaceAll("[^a-z0-9\\s,-]", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
+        // A district qualifier such as "okres Brno-město" is not a neighbourhood.
+        return CitySearchScope.normalize(s).replaceAll("\\bokresu?\\s+[^,]*", "");
     }
 
     private ListingDto pickBetterListing(ListingDto a, ListingDto b) {

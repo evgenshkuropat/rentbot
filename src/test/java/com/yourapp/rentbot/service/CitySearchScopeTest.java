@@ -11,6 +11,16 @@ class CitySearchScopeTest {
         assertThat(CitySearchScope.matches("Novy Jicin", "NOVY_JICIN")).isTrue();
     }
 
+    @Test void distinguishesCityFromAdministrativeSuffixAndPostalCode() {
+        assertThat(CitySearchScope.matches("Kolín, okres Kolín", "Kolín")).isTrue();
+        assertThat(CitySearchScope.matches("Kolín V", "Kolín")).isTrue();
+        assertThat(CitySearchScope.matches("Starý Kolín, okres Kolín", "Kolín")).isFalse();
+        assertThat(CitySearchScope.matches("Praha 110 00", "Praha")).isTrue();
+        assertThat(CitySearchScope.matches("Praha 23", "Praha")).isFalse();
+        assertThat(CitySearchScope.matches("Kuřim, Brno – venkov", "Brno")).isFalse();
+        assertThat(CitySearchScope.matches("Říčany, Praha – východ", "Praha")).isFalse();
+    }
+
     @Test void rejectsDistrictOnlyAndSimilarCityNames() {
         assertThat(CitySearchScope.matches("Ricany, Praha-vychod", "Praha")).isFalse();
         assertThat(CitySearchScope.matches("Zdanice, okres Hodonin", "Hodonin")).isFalse();
