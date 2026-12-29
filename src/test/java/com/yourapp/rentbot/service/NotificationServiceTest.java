@@ -229,6 +229,28 @@ class NotificationServiceTest {
         org.mockito.Mockito.verifyNoMoreInteractions(telegramClient);
     }
 
+    @Test
+    void gracefulShutdownRetriesOnlyDatabaseWriteEvenAfterTemporaryOutage() throws Exception {
+        var bot = service();
+        var row = listing("https://example.test/shutdown");
+        when(listingCacheService.put(row)).thenReturn("token");
+        when(sentLogRepo.saveAndFlush(any())).thenAnswer(call -> {
+            var reservation = call.getArgument(0, com.yourapp.rentbot.domain.SentLog.class);
+            org.springframework.test.util.ReflectionTestUtils.setField(reservation, "id", 99L);
+            return reservation;
+        });
+        when(sentLogRepo.confirmDelivery(org.mockito.ArgumentMatchers.eq(99L), any()))
+                .thenThrow(new IllegalStateException("commit failed")).thenReturn(1);
+        assertThat(bot.sendWithOutcome(activeUser(100L), row, false))
+                .isEqualTo(NotificationService.DeliveryOutcome.SENT_UNRECORDED);
+        bot.flushBeforeShutdown();
+        assertThat(bot.pendingConfirmations()).isZero();
+        verify(sentLogRepo, org.mockito.Mockito.times(2)).confirmDelivery(any(), any());
+        verify(sentLogRepo, org.mockito.Mockito.never()).releaseExpired(any());
+        verify(telegramClient).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class));
+        org.mockito.Mockito.verifyNoMoreInteractions(telegramClient);
+    }
+
     private static ListingDto photoListing(String photo) {
         return new ListingDto("Byt", 15000, "https://example.test/flat", "2+kk", "Praha", photo, "Bezrealitky", null);
     }

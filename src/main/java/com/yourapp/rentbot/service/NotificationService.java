@@ -192,8 +192,27 @@ public class NotificationService {
         }
     }
 
-    void releaseExpiredReservations() {
-        // Scheduler is the sole consumer. Retry the DB update, never the Telegram call.
+    synchronized void releaseExpiredReservations() {
+        retryConfirmations();
+        Instant now = Instant.ofEpochMilli(clock.getAsLong());
+        int released = confirmations.isEmpty() ? sentLogRepo.releaseExpired(now)
+                : sentLogRepo.releaseExpiredExcept(now, confirmations.stream().map(Confirmation::id).toList());
+        if (released > 0) log.warn("Telegram expired reservations released count={}", released);
+    }
+
+    @jakarta.annotation.PreDestroy
+    synchronized void flushBeforeShutdown() {
+        if (confirmations.isEmpty()) return;
+        try {
+            retryConfirmations();
+        } catch (RuntimeException unavailable) {
+            log.warn("Cannot confirm deliveries during shutdown", unavailable);
+        }
+        if (!confirmations.isEmpty()) log.error("Shutdown with unconfirmed deliveries count={}", confirmations.size());
+    }
+
+    private void retryConfirmations() {
+        // Retry the DB update, never the Telegram call.
         int restored = 0;
         int failures = 0;
         for (Confirmation item : List.copyOf(confirmations)) {
@@ -201,19 +220,13 @@ public class NotificationService {
                 if (sentLogRepo.confirmDelivery(item.id(), item.deliveredAt()) == 1) restored++;
                 else log.warn("Reservation already confirmed or missing id={}", item.id());
                 confirmations.remove(item);
-            } catch (org.springframework.dao.DataAccessResourceFailureException |
-                     org.springframework.transaction.CannotCreateTransactionException unavailable) {
-                throw unavailable;
             } catch (RuntimeException e) {
+                DatabaseOutage.propagate(e);
                 log.warn("Confirmation retry failed id={} errorType={}", item.id(), e.getClass().getSimpleName());
                 if (++failures >= 16) break;
             }
         }
         if (restored > 0) log.info("Telegram confirmations restored count={}", restored);
-        Instant now = Instant.ofEpochMilli(clock.getAsLong());
-        int released = confirmations.isEmpty() ? sentLogRepo.releaseExpired(now)
-                : sentLogRepo.releaseExpiredExcept(now, confirmations.stream().map(Confirmation::id).toList());
-        if (released > 0) log.warn("Telegram expired reservations released count={}", released);
     }
 
     public boolean isAvailableForDelivery(ListingDto listing) {

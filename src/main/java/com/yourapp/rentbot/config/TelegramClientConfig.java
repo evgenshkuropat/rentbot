@@ -11,6 +11,11 @@ public class TelegramClientConfig {
 
     @Bean
     public TelegramClient telegramClient(@Value("${telegram.bot.token}") String token) {
-        return new OkHttpTelegramClient(token);
+        // A lost response does not imply a failed send. Do not replay a POST automatically.
+        var http = new okhttp3.OkHttpClient.Builder()
+                .retryOnConnectionFailure(false)
+                .callTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                .build();
+        return new OkHttpTelegramClient(http, token);
     }
 }

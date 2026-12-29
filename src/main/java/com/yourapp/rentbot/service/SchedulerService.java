@@ -32,6 +32,9 @@ public class SchedulerService {
 
     private static final Logger log = LoggerFactory.getLogger(SchedulerService.class);
 
+    private static final int MAX_PENDING_CONFIRMATIONS = 16;
+    private static final int MAX_UNCERTAIN_DELIVERIES = 3;
+
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicReference<SchedulerRunStats> lastRunStats =
             new AtomicReference<>(new SchedulerRunStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ListingSourceCounts.empty(), ListingSourceCounts.empty(), SchedulerRunStats.Timing.EMPTY));
@@ -98,14 +101,27 @@ public class SchedulerService {
     }
 
     // A connection outage affects every user. Avoid falling back to thousands of individual reads.
-    private static void propagateDatabaseOutage(Exception error) {
-        if (error instanceof org.springframework.dao.DataAccessResourceFailureException failure) throw failure;
-        if (error instanceof org.springframework.transaction.CannotCreateTransactionException failure) throw failure;
+    private static void propagateCycleFailure(Exception error) {
+        if (error instanceof CycleAborted failure) throw failure;
+        checkInterrupted();
+        DatabaseOutage.propagate(error);
+    }
+
+    private static final class CycleAborted extends IllegalStateException {
+        CycleAborted(String reason) { super(reason); }
+    }
+
+    private static void checkInterrupted() {
+        if (Thread.currentThread().isInterrupted()) throw new CycleAborted("Scheduler interrupted");
     }
 
     private void runScheduler() {
         long cycleStart = System.nanoTime();
+        checkInterrupted();
         notificationService.releaseExpiredReservations();
+        if (notificationService.pendingConfirmations() >= MAX_PENDING_CONFIRMATIONS) {
+            throw new CycleAborted("Delivery confirmation backlog persists after retry");
+        }
         parserService.resetBazosRateLimitCycle();
         parserService.resetSrealityTemporaryUnavailableCycle();
 
@@ -167,7 +183,9 @@ public class SchedulerService {
         int ownerMatches = 0;
         int usersWithOwnerMatches = 0;
 
+        int consecutiveUncertain = 0;
         for (UserFilter user : users) {
+            checkInterrupted();
             Long userId = user.getTelegramUserId();
             int userCandidateCount = 0, userHandledCount = 0;
 
@@ -228,7 +246,7 @@ public class SchedulerService {
                             listings = interleaveUnique(premiumMatches, listings);
                             log.info("Scheduler: premium search user={} candidates={}", userId, premiumMatches.size());
                         } catch (Exception e) {
-                            propagateDatabaseOutage(e);
+                            propagateCycleFailure(e);
                             log.error("Error processing premium search for user {}", userId, e);
                         }
                     }
@@ -266,6 +284,7 @@ public class SchedulerService {
                         : maxNotificationsPerUserPerCycle;
 
                 for (ListingDto listing : listings) {
+                    checkInterrupted();
                     if (!user.isActive() && !premiumUser) {
                         int remaining = userCandidateCount - userHandledCount;
                         unattemptedInactive += remaining;
@@ -295,6 +314,21 @@ public class SchedulerService {
                                 : notificationService.sendWithOutcome(user, listing, premiumUser);
                         if (outcome == null) outcome = NotificationService.DeliveryOutcome.FAILED;
                         deliveryOutcomes.merge(outcome, 1, Integer::sum);
+                        // Local skips do not tell us whether Telegram has recovered.
+                        if (outcome == NotificationService.DeliveryOutcome.UNCERTAIN) {
+                            if (++consecutiveUncertain >= MAX_UNCERTAIN_DELIVERIES) {
+                                throw new CycleAborted("Consecutive uncertain Telegram deliveries: " + consecutiveUncertain);
+                            }
+                        } else if (outcome == NotificationService.DeliveryOutcome.SENT
+                                || outcome == NotificationService.DeliveryOutcome.SENT_UNRECORDED
+                                || outcome == NotificationService.DeliveryOutcome.BLOCKED) {
+                            consecutiveUncertain = 0;
+                        }
+                        if (outcome == NotificationService.DeliveryOutcome.SENT_UNRECORDED
+                                && notificationService.pendingConfirmations() >= MAX_PENDING_CONFIRMATIONS) {
+                            throw new CycleAborted("Too many unconfirmed delivery writes");
+                        }
+                        checkInterrupted();
                         if (outcome == NotificationService.DeliveryOutcome.BLOCKED) {
                             unattemptedInactive += userCandidateCount - userHandledCount;
                             userHandledCount = userCandidateCount;
@@ -318,7 +352,7 @@ public class SchedulerService {
                             }
                         }
                     } catch (Exception e) {
-                        propagateDatabaseOutage(e);
+                        propagateCycleFailure(e);
                         deliveryOutcomes.merge(NotificationService.DeliveryOutcome.FAILED, 1, Integer::sum);
                         log.error("Error sending listing to user {} link={}", userId, listing.link(), e);
                     }
@@ -333,13 +367,14 @@ public class SchedulerService {
                 }
 
             } catch (Exception e) {
-                propagateDatabaseOutage(e);
+                propagateCycleFailure(e);
                 int remaining = userCandidateCount - userHandledCount;
                 unattemptedProcessingError += remaining;
                 log.error("Error processing user {} unattemptedCandidates={}", userId, remaining, e);
             }
         }
 
+        checkInterrupted();
         log.info(
                 "Scheduler finished: usersProcessed={}, usersWithMatches={}, parserRuns={}, totalCandidates={}, totalSendAttempts={}, totalSent={}, totalSkippedByLimit={}, freeNotificationLimit={}, premiumNotificationLimit={}, aggregateFilteredBase={}, aggregateFinal={}",
                 usersProcessed,
@@ -475,7 +510,7 @@ public class SchedulerService {
                         }
                         return pending.remove(id);
                     } catch (RuntimeException e) {
-                        propagateDatabaseOutage(e);
+                        propagateCycleFailure(e);
                         failures++;
                         log.warn("Scheduler history batch failed, falling back to individual checks", e);
                     }

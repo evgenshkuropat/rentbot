@@ -389,7 +389,7 @@ public class ParserService {
         List<Region> ordered = new ArrayList<>(unique.values());
         ordered.sort(Comparator.comparingLong(region -> bazosLastAttempt.getOrDefault(region.getCode(), 0L)));
         for (Region region : ordered) {
-            if (bazosParser.isRateLimitedForCurrentCycle()) break;
+            if (Thread.currentThread().isInterrupted() || bazosParser.isRateLimitedForCurrentCycle()) break;
             try {
                 sourceCache.get("bazos:" + region.getCode(), () -> {
                     if (bazosParser.isRateLimitedForCurrentCycle()) throw new SourceListingCache.Deferred("Bazos requests paused");

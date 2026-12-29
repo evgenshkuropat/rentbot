@@ -326,6 +326,90 @@ class SchedulerStatisticsTest {
         assertThat(bot.getLastRunStats().totalSendAttempts()).isOne();
     }
 
+    @Test
+    void telegramOutageStopsCycleWithoutReservingEveryListingAndRecovers() throws Exception {
+        var user = user(1);
+        var rows = rows();
+        when(users.findAllActiveFull()).thenReturn(List.of(user));
+        when(parsers.fetchListingsForFilter(user)).thenReturn(rows);
+        when(parsers.filterForScheduler(any(), any(), any())).thenReturn(result(rows));
+        var uncertain = NotificationService.DeliveryOutcome.UNCERTAIN;
+        when(notifications.sendWithOutcome(eq(user), any(), eq(false))).thenReturn(
+                uncertain, NotificationService.DeliveryOutcome.UNAVAILABLE, uncertain, uncertain,
+                NotificationService.DeliveryOutcome.SENT);
+        var bot = scheduler();
+        org.assertj.core.api.Assertions.assertThatThrownBy(bot::tick).hasMessageContaining("uncertain");
+        verify(notifications, times(4)).sendWithOutcome(any(), any(), anyBoolean());
+        assertThat(bot.isRunning()).isFalse();
+        assertThat(bot.getLastCompletedAt()).isNull();
+        assertThat(bot.getLastFailureAt()).isNotNull();
+        bot.tick();
+        assertThat(bot.getLastFailureAt()).isNull();
+        assertThat(bot.getLastRunStats().totalSent()).isEqualTo(5);
+    }
+
+    @Test
+    void deliverySuccessResetsFailureStreak() throws Exception {
+        var user = user(1);
+        var rows = rows();
+        when(users.findAllActiveFull()).thenReturn(List.of(user));
+        when(parsers.fetchListingsForFilter(user)).thenReturn(rows);
+        when(parsers.filterForScheduler(any(), any(), any())).thenReturn(result(rows));
+        var uncertain = NotificationService.DeliveryOutcome.UNCERTAIN;
+        when(notifications.sendWithOutcome(eq(user), any(), eq(false))).thenReturn(
+                uncertain, uncertain, NotificationService.DeliveryOutcome.SENT, uncertain, uncertain);
+        var bot = scheduler();
+        bot.tick();
+        assertThat(bot.getLastRunStats().totalSent()).isOne();
+        assertThat(bot.getLastDeliveryOutcomes()).containsEntry(uncertain, 4);
+    }
+
+    @Test
+    void unresolvedConfirmationBacklogStopsNewWorkUntilDrained() {
+        when(notifications.pendingConfirmations()).thenReturn(16, 0);
+        var bot = scheduler();
+        org.assertj.core.api.Assertions.assertThatThrownBy(bot::tick).hasMessageContaining("backlog");
+        verifyNoInteractions(users, parsers);
+        bot.tick();
+        verify(notifications, times(2)).releaseExpiredReservations();
+        assertThat(bot.getLastFailureAt()).isNull();
+    }
+
+    @Test
+    void wrappedSqlConnectionFailureDoesNotTriggerPersonalReads() throws Exception {
+        when(users.findAllActiveFull()).thenReturn(List.of(user(1), user(2)));
+        when(parsers.fetchListingsForFilter(any())).thenReturn(rows());
+        when(notifications.historyForUsers(anyList(), anyList()))
+                .thenThrow(new IllegalStateException(new java.sql.SQLException("connection lost", "08006")));
+        var bot = scheduler();
+        org.assertj.core.api.Assertions.assertThatThrownBy(bot::tick)
+                .isInstanceOf(org.springframework.dao.DataAccessResourceFailureException.class);
+        verify(notifications, never()).alreadySentLinks(anyLong(), any());
+        assertThat(bot.isRunning()).isFalse();
+    }
+
+    @Test
+    void interruptionDuringDeliveryPreventsAnotherAttemptAndLeavesThreadInterrupted() throws Exception {
+        var user = user(1);
+        var rows = rows();
+        when(users.findAllActiveFull()).thenReturn(List.of(user));
+        when(parsers.fetchListingsForFilter(user)).thenReturn(rows);
+        when(parsers.filterForScheduler(any(), any(), any())).thenReturn(result(rows));
+        when(notifications.sendWithOutcome(eq(user), any(), eq(false))).thenAnswer(call -> {
+            Thread.currentThread().interrupt();
+            return NotificationService.DeliveryOutcome.UNCERTAIN;
+        });
+        var bot = scheduler();
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(bot::tick).hasMessageContaining("interrupted");
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        verify(notifications).sendWithOutcome(any(), any(), anyBoolean());
+        assertThat(bot.isRunning()).isFalse();
+    }
+
     private SchedulerService scheduler() {
         return new SchedulerService(users, parsers, notifications, premium, offers, 5, 10);
     }
