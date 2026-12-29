@@ -128,14 +128,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
     private static final long INTERACTION_CACHE_TTL_MILLIS = 6 * 60 * 60 * 1000L;
 
-    private final Map<Integer, String> favoriteLinkCache = new HashMap<>();
-    private final Map<Integer, Long> favoriteLinkCacheAt = new HashMap<>();
-    private final Map<Long, List<ListingDto>> searchCache = new HashMap<>();
-    private final Map<Long, Long> searchCacheAt = new HashMap<>();
-    private final Map<Long, Integer> searchOffset = new HashMap<>();
-    private final Map<Long, Integer> searchCurrentIndex = new HashMap<>();
+    private record SearchPage(List<ListingDto> rows, int index, String id, long createdAt) {}
+    private final Map<Long, SearchPage> searchCache = new HashMap<>();
     private final Map<Long, String> filterEditMode = new HashMap<>();
-    private static final int PAGE_SIZE = 10;
     private static final String EDIT_CITY = "CITY";
     private static final String EDIT_DISTRICT = "DISTRICT";
     private static final String EDIT_LAYOUT = "LAYOUT";
@@ -576,11 +571,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             int cachedSearchUsers = searchCache.size();
             int cachedSearchResults = searchCache.values()
                     .stream()
-                    .mapToInt(List::size)
+                    .mapToInt(page -> page.rows().size())
                     .sum();
 
-            int pagingUsers = searchCurrentIndex.size();
-            int favoriteCacheSize = favoriteLinkCache.size();
 
             ParserRunStats runStats = parserService.getLastRunStats();
             SchedulerRunStats schedulerStats = schedulerService.getLastRunStats();
@@ -656,8 +649,6 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
 🗂 Користувачів у searchCache: %d
 📦 Оголошень у searchCache: %d
-📄 Користувачів у paging: %d
-🧷 favoriteLinkCache: %d
 
 %s
 """
@@ -726,8 +717,6 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                             activeConversion,
                             cachedSearchUsers,
                             cachedSearchResults,
-                            pagingUsers,
-                            favoriteCacheSize,
 
                             AdminStatisticsMessages.parsingStats(runStats, schedulerStats)
                     );
@@ -948,7 +937,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 || text.equals("🌐 Язык / Language")
                 || text.equals("🌐 Jazyk / Language")
                 || text.equals("🌐 Language")) {
-            send(chatId, messageService.get(Language.UA, "language.choose"), Keyboards.languageKeyboard());
+            send(chatId, messageService.get(lang, "language.choose"), Keyboards.languageKeyboard());
             return;
         }
 
@@ -971,6 +960,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 || text.equals("🔄 Nové hledání")
                 || text.equals("🔄 New search")) {
             filterEditMode.remove(userId);
+            searchCache.remove(userId);
             flowService.reset(userId);
 
             sendRegionsEntry(chatId, userId, msg(userId, "search.new"));
@@ -1071,9 +1061,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 return;
             }
 
-            flowService.reset(userId);
-
-            sendRegionsEntry(chatId, userId, msg(userId, "city.choose"));
+            resumeSetup(chatId, userId, userFilterRepo.findFullById(userId).orElse(f), lang);
             return;
         }
 
@@ -1086,7 +1074,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 || text.equals("🔍 Nové byty")
                 || text.equals("🔍 New listings")) {
             try {
-                List<ListingDto> listings = parserService.findNewListings(userId);
+                List<ListingDto> listings = findFreshListings(userId);
 
                 if (listings.isEmpty()) {
                     send(chatId, msg(userId, "search.test.empty"), Keyboards.persistentNavKeyboard(lang));
@@ -1106,7 +1094,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             } catch (Exception e) {
                 log.error("Manual listing check failed for user={}", userId, e);
                 send(chatId,
-                        msg(userId, "search.test.error.prefix") + e.getMessage(),
+                        msg(userId, "search.error"),
                         Keyboards.persistentNavKeyboard(lang));
             }
             return;
@@ -1114,7 +1102,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
         if (text.equalsIgnoreCase("/test")) {
             try {
-                List<ListingDto> listings = parserService.findNewListings(userId);
+                List<ListingDto> listings = findFreshListings(userId);
 
                 if (listings.isEmpty()) {
                     send(chatId, msg(userId, "search.test.empty"), Keyboards.persistentNavKeyboard(lang));
@@ -1134,7 +1122,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             } catch (Exception e) {
                 log.error("Test listing check failed for user={}", userId, e);
                 send(chatId,
-                        msg(userId, "search.test.error.prefix") + e.getMessage(),
+                        msg(userId, "search.error"),
                         Keyboards.persistentNavKeyboard(lang));
             }
             return;
@@ -1680,6 +1668,10 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
 
         if (data.startsWith("LANG:")) {
+            if (!data.matches("LANG:(UA|RU|CZ|EN)")) {
+                send(chatId, messageService.get(lang, "language.choose"), Keyboards.languageKeyboard());
+                return;
+            }
             String langCode = data.substring("LANG:".length());
 
             Language language = Language.valueOf(langCode);
@@ -1690,6 +1682,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 f.setOnboarded(true);
                 flowService.save(f);
 
+                searchCache.remove(userId);
                 flowService.reset(userId);
 
                 sendRegionsEntry(chatId, userId, msg(userId, "filter.start"));
@@ -1698,14 +1691,20 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 send(chatId,
                         messageService.get(language, "language.updated"),
                         hasCompletedSearch(f) ? Keyboards.persistentNavKeyboard(language) : null);
+                if (!hasCompletedSearch(f)) resumeSetup(chatId, userId, f, language);
             }
             return;
         }
 
         if (data.equals("ONBOARDING:START")) {
+            if (f.isOnboarded()) {
+                resumeSetup(chatId, userId, f, lang);
+                return;
+            }
             f.setOnboarded(true);
             flowService.save(f);
 
+            searchCache.remove(userId);
             flowService.reset(userId);
 
             sendRegionsEntry(chatId, userId, msg(userId, "filter.start"));
@@ -1717,7 +1716,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             ListingDto dto = listingCacheService.get(tokenValue);
 
             if (dto == null) {
-                answerCallback(callbackId, msg(userId, "favorites.add.failed"));
+                answerCallback(callbackId, msg(userId, "favorites.expired"));
                 return;
             }
 
@@ -1735,18 +1734,14 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
 
         if (data.startsWith("FAV:REMOVE:")) {
-            String raw = data.substring("FAV:REMOVE:".length());
-
+            // Legacy keys were URL hashes and must never be treated as database IDs.
+            if (!data.matches("FAV:REMOVE:ID:[1-9][0-9]{0,18}")) {
+                send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(lang));
+                return;
+            }
             try {
-                int key = Integer.parseInt(raw);
-                String link = favoriteLinkCache.get(key);
-
-                if (link == null) {
-                    send(chatId, msg(userId, "favorites.remove.failed"), Keyboards.mainMenuKeyboard(lang));
-                    return;
-                }
-
-                boolean removed = favoriteService.removeFavorite(userId, link);
+                long favoriteId = Long.parseLong(data.substring("FAV:REMOVE:ID:".length()));
+                boolean removed = favoriteService.removeFavorite(userId, favoriteId);
 
                 if (removed) {
                     send(chatId, msg(userId, "favorites.removed"), Keyboards.mainMenuKeyboard(lang));
@@ -1762,36 +1757,21 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
 
         if (data.startsWith("LISTING:")) {
-            String action = data.substring("LISTING:".length());
-
-            List<ListingDto> listings = searchCache.get(userId);
-
-            if (listings == null || listings.isEmpty()) {
+            SearchPage page = searchCache.get(userId);
+            if (page == null || System.currentTimeMillis() - page.createdAt() >= INTERACTION_CACHE_TTL_MILLIS) {
+                searchCache.remove(userId);
                 send(chatId, msg(userId, "search.results.saved.empty"), Keyboards.mainMenuKeyboard(lang));
                 return;
             }
-
-            int index = searchCurrentIndex.getOrDefault(userId, 0);
-
-            if ("NEXT".equals(action)) {
-                if (index < listings.size() - 1) {
-                    searchCurrentIndex.put(userId, index + 1);
-                    sendCurrentListing(chatId, userId);
-                } else {
-                    send(chatId, "Це останнє оголошення.", Keyboards.mainMenuKeyboard(lang));
-                }
+            int direction = data.equals("LISTING:NEXT:" + page.id()) ? 1
+                    : data.equals("LISTING:PREV:" + page.id()) ? -1 : 0;
+            int target = page.index() + direction;
+            if (direction == 0 || target < 0 || target >= page.rows().size()) {
+                send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(lang));
                 return;
             }
-
-            if ("PREV".equals(action)) {
-                if (index > 0) {
-                    searchCurrentIndex.put(userId, index - 1);
-                    sendCurrentListing(chatId, userId);
-                } else {
-                    send(chatId, "Це перше оголошення.", Keyboards.mainMenuKeyboard(lang));
-                }
-                return;
-            }
+            showPage(chatId, userId, page.rows(), target, direction, page.createdAt());
+            return;
         }
 
         if (data.startsWith("STOP_REASON:")) {
@@ -1830,7 +1810,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 case "NEW" -> {
                     filterEditMode.remove(userId);
                     try {
-                        List<ListingDto> listings = parserService.findNewListings(userId);
+                        List<ListingDto> listings = findFreshListings(userId);
 
                         if (listings.isEmpty()) {
                             send(chatId, msg(userId, "search.new.empty"), Keyboards.mainMenuKeyboard(lang));
@@ -1860,7 +1840,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                         ownerListingFormHandler.start(userId, update.getCallbackQuery().getFrom().getUserName(), lang), lang);
                 case "PREMIUM" -> showPremium(chatId, userId, f, lang);
                 case "SERVICES" -> showServices(chatId, lang);
-                case "LANGUAGE" -> send(chatId, messageService.get(Language.UA, "language.choose"), Keyboards.languageKeyboard());
+                case "LANGUAGE" -> send(chatId, messageService.get(lang, "language.choose"), Keyboards.languageKeyboard());
                 case "SUPPORT" -> showSupport(chatId, userId, lang);
 
                 case "STOP" -> {
@@ -1959,15 +1939,21 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         if (data.equals("REACTIVATE:RESUME")) {
             reactivationMetricsService.record(userId, ReactivationEvent.Type.CLICKED);
             UserFilter fullFilter = userFilterRepo.findFullById(userId).orElseGet(() -> f);
-            if (!fullFilter.isOnboarded() || fullFilter.getRegion() == null || fullFilter.getLayout() == null) {
-                sendRegionsEntry(chatId, userId, msg(userId, "filter.start"));
+            if (!fullFilter.isOnboarded()) {
+                sendWelcome(chatId);
+                return;
+            }
+            if (fullFilter.getStep() != FlowStep.CONFIRM) {
+                resumeSetup(chatId, userId, fullFilter, lang);
                 return;
             }
             if (fullFilter.isActive()) {
                 send(chatId, flowService.pretty(fullFilter, lang), Keyboards.mainMenuKeyboard(lang));
                 return;
             }
-            if (fullFilter.getStep() != FlowStep.CONFIRM) {
+            if (fullFilter.getRegion() == null || fullFilter.getLayout() == null) {
+                fullFilter.setStep(FlowStep.CITY);
+                flowService.save(fullFilter);
                 sendRegionsEntry(chatId, userId, msg(userId, "filter.start"));
                 return;
             }
@@ -2015,7 +2001,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                     flowService.save(fullFilter);
 
                     List<RegionGroup> groups = regionGroupRepo.findByRegionId(fullFilter.getRegion().getId());
-                    send(chatId, msg(userId, "district.choose"), Keyboards.regionGroupsKeyboard(groups));
+                    send(chatId, msg(userId, "district.choose"), Keyboards.regionGroupsKeyboard(groups, lang));
                 }
 
                 case EDIT_LAYOUT -> {
@@ -2047,6 +2033,35 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
+        if (data.startsWith("SETUP:BACK:")) {
+            FlowStep previous = switch (f.getStep()) {
+                case MAX_PRICE -> FlowStep.LAYOUT;
+                case LAYOUT -> hasDistricts(f) ? FlowStep.DISTRICT_GROUP : FlowStep.CITY;
+                case DISTRICT_GROUP -> FlowStep.CITY;
+                default -> null;
+            };
+            if (previous == null || f.isActive() || !data.equals("SETUP:BACK:" + f.getStep())) {
+                send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(lang));
+                return;
+            }
+            filterEditMode.remove(userId);
+            f.setStep(previous);
+            flowService.save(f);
+            resumeSetup(chatId, userId, f, lang);
+            return;
+        }
+
+        // Old wizard messages must not deactivate a completed subscription.
+        if ((data.startsWith("REGION:") && f.getStep() != FlowStep.CITY)
+                || (data.startsWith("GROUP:") && f.getStep() != FlowStep.DISTRICT_GROUP)
+                || (data.startsWith("LAYOUT:") && (f.getStep() != FlowStep.LAYOUT || !data.matches("LAYOUT:(ROOM|[1-4])")))
+                || (data.startsWith("PRICE:") && (f.getStep() != FlowStep.MAX_PRICE || f.getLayout() == null
+                        || !data.matches("PRICE:(0|15000|18000|20000|25000|30000)")))
+                || (data.equals("CONFIRM:SUBSCRIBE") && f.getStep() != FlowStep.CONFIRM)) {
+            send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(lang));
+            return;
+        }
+
         if (data.startsWith("REGION:")) {
             String code = data.substring("REGION:".length());
 
@@ -2055,7 +2070,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
 
                 if (otherRegions == null || otherRegions.isEmpty()) {
                     send(chatId,
-                            "❌ Other cities list is empty. Check DB: popular=false is missing.",
+                            msg(userId, "city.unavailable"),
                             Keyboards.persistentNavKeyboard(lang));
                     return;
                 }
@@ -2073,8 +2088,11 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 return;
             }
 
-            Region region = regionRepo.findByCode(code)
-                    .orElseThrow(() -> new IllegalArgumentException("Region not found by code=" + code));
+            Region region = regionRepo.findByCode(code).orElse(null);
+            if (region == null) {
+                sendRegionsEntry(chatId, userId, msg(userId, "city.choose"));
+                return;
+            }
 
             f.setRegion(region);
             f.setRegionGroup(null);
@@ -2087,7 +2105,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 flowService.save(f);
 
                 List<RegionGroup> groups = regionGroupRepo.findByRegionId(region.getId());
-                send(chatId, msg(userId, "district.choose"), Keyboards.regionGroupsKeyboard(groups));
+                send(chatId, msg(userId, "district.choose"), Keyboards.regionGroupsKeyboard(groups, lang));
             } else {
                 f.setStep(FlowStep.LAYOUT);
                 flowService.save(f);
@@ -2100,8 +2118,12 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         if (data.startsWith("GROUP:")) {
             String groupCode = data.substring("GROUP:".length());
 
-            RegionGroup group = regionGroupRepo.findByCode(groupCode)
-                    .orElseThrow(() -> new IllegalArgumentException("RegionGroup not found by code=" + groupCode));
+            RegionGroup group = regionGroupRepo.findByCode(groupCode).orElse(null);
+            if (group == null || f.getRegion() == null || group.getRegion() == null
+                    || !group.getRegion().getId().equals(f.getRegion().getId())) {
+                resumeSetup(chatId, userId, f, lang);
+                return;
+            }
 
             f.setRegionGroup(group);
             f.setActive(false);
@@ -2152,7 +2174,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
-        if (data.startsWith("CONFIRM:SUBSCRIBE")) {
+        if (data.equals("CONFIRM:SUBSCRIBE")) {
             filterEditMode.remove(userId);
             enableSubscriptionAndSendListings(chatId, userId, f, lang);
 
@@ -2170,8 +2192,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
-        if (data.startsWith("CONFIRM:RESET")) {
+        if (data.equals("CONFIRM:RESET")) {
             filterEditMode.remove(userId);
+            searchCache.remove(userId);
             flowService.reset(userId);
             sendRegionsEntry(chatId, userId, msg(userId, "filter.reset"));
             return;
@@ -2699,7 +2722,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 Keyboards.persistentNavKeyboard(lang));
 
         try {
-            List<ListingDto> listings = parserService.findNewListings(userId);
+            List<ListingDto> listings = findFreshListings(userId);
 
             if (listings.isEmpty()) {
                 send(chatId,
@@ -2724,12 +2747,33 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
     }
 
+    private List<ListingDto> findFreshListings(long userId) throws java.io.IOException {
+        searchCache.remove(userId);
+        return parserService.findNewListings(userId);
+    }
+
     private void startPagedSearch(long chatId, long userId, List<ListingDto> listings) throws TelegramApiException {
         cleanupExpiredInteractionCaches();
-        searchCache.put(userId, listings);
-        searchCacheAt.put(userId, System.currentTimeMillis());
-        searchCurrentIndex.put(userId, 0);
-        sendCurrentListing(chatId, userId);
+        showPage(chatId, userId, listings, 0, 1, System.currentTimeMillis());
+    }
+
+    private void resumeSetup(long chatId, long userId, UserFilter f, Language lang) throws TelegramApiException {
+        switch (f.getStep()) {
+            case DISTRICT_GROUP -> {
+                if (f.getRegion() == null) {
+                    f.setStep(FlowStep.CITY);
+                    flowService.save(f);
+                    sendRegionsEntry(chatId, userId, msg(userId, "city.choose"));
+                    return;
+                }
+                var groups = regionGroupRepo.findByRegionId(f.getRegion().getId());
+                send(chatId, msg(userId, "district.choose"), Keyboards.regionGroupsKeyboard(groups, lang));
+            }
+            case LAYOUT -> send(chatId, msg(userId, "layout.choose"), Keyboards.layoutKeyboard(lang));
+            case MAX_PRICE -> send(chatId, msg(userId, "price.choose"), Keyboards.priceKeyboard(lang));
+            case CITY -> sendRegionsEntry(chatId, userId, msg(userId, "city.choose"));
+            case CONFIRM -> send(chatId, msg(userId, "menu.title"), Keyboards.persistentNavKeyboard(lang));
+        }
     }
 
     private boolean hasDistricts(UserFilter filter) {
@@ -3013,40 +3057,23 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         return notificationService.isAvailableForDelivery(listing);
     }
 
-    private void sendCurrentListing(long chatId, long userId) throws TelegramApiException {
-        List<ListingDto> listings = searchCache.get(userId);
-        Language lang = getUserLanguage(userId);
-
-        if (listings == null || listings.isEmpty()) {
-            send(chatId, msg(userId, "search.results.saved.empty"), Keyboards.mainMenuKeyboard(lang));
+    private void showPage(long chatId, long userId, List<ListingDto> rows, int index,
+                          int direction, long createdAt) throws TelegramApiException {
+        var listings = new java.util.ArrayList<>(rows);
+        while (!listings.isEmpty() && !availableInManualSearch(listings.get(index))) {
+            listings.remove(index);
+            if (direction < 0) index--;
+            index = Math.max(0, Math.min(index, listings.size() - 1));
+        }
+        if (listings.isEmpty()) {
+            searchCache.remove(userId);
+            send(chatId, msg(userId, "search.results.saved.empty"), Keyboards.mainMenuKeyboard(getUserLanguage(userId)));
             return;
         }
-
-        int index = searchCurrentIndex.getOrDefault(userId, 0);
-
-        if (index < 0) {
-            index = 0;
-        }
-
-        if (index >= listings.size()) {
-            index = listings.size() - 1;
-        }
-
-        // Drop unavailable cached results without leaving the user on an empty page.
-        while (!availableInManualSearch(listings.get(index))) {
-            listings = new java.util.ArrayList<>(listings);
-            listings.remove(index);
-            searchCache.put(userId, listings);
-            if (listings.isEmpty()) {
-                searchCurrentIndex.remove(userId);
-                send(chatId, msg(userId, "search.results.saved.empty"), Keyboards.mainMenuKeyboard(lang));
-                return;
-            }
-            index = Math.min(index, listings.size() - 1);
-        }
-        searchCurrentIndex.put(userId, index);
-        ListingDto listing = listings.get(index);
-        sendListingCard(chatId, userId, listing, index, listings.size());
+        String id = java.util.UUID.randomUUID().toString();
+        // Keep the previous buttons usable when sending the replacement card fails.
+        sendListingCard(chatId, userId, listings.get(index), index, listings.size(), id);
+        searchCache.put(userId, new SearchPage(listings, index, id, createdAt));
     }
 
     private void showFavorites(long chatId, long userId) throws TelegramApiException {
@@ -3123,7 +3150,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
 
         if (popularRegions == null || popularRegions.isEmpty()) {
             send(chatId,
-                    "❌ No popular regions in DB. Check regions.popular=true.",
+                    msg(userId, "city.unavailable"),
                     Keyboards.persistentNavKeyboard(lang));
             return;
         }
@@ -3208,9 +3235,6 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
         ListingCard card = ListingCard.format(title, fav.getPriceCzk(), fav.getLocality(),
                 displaySource(fav.getSource(), lang), "", "", "", lang, owner == null ? null : owner.getContact());
 
-        int key = fav.getLink().hashCode();
-        favoriteLinkCache.put(key, fav.getLink());
-        favoriteLinkCacheAt.put(key, System.currentTimeMillis());
         String link = fav.getLink();
 
         if (hasUsablePhotoUrl(fav.getPhotoUrl())) {
@@ -3221,7 +3245,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
                                 .photo(new InputFile(fav.getPhotoUrl()))
                                 .caption(card.text())
                                 .captionEntities(card.entities())
-                                .replyMarkup(Keyboards.favoriteKeyboard(String.valueOf(key), link, lang))
+                                .replyMarkup(Keyboards.favoriteKeyboard(fav.getId(), link, lang))
                                 .build()
                 );
                 return;
@@ -3235,7 +3259,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
                         .chatId(chatId)
                         .text(card.text())
                         .entities(card.entities())
-                        .replyMarkup(Keyboards.favoriteKeyboard(String.valueOf(key), link, lang))
+                        .replyMarkup(Keyboards.favoriteKeyboard(fav.getId(), link, lang))
                         .build()
         );
     }
@@ -3298,29 +3322,10 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
     private void cleanupExpiredInteractionCaches() {
         long cutoff = System.currentTimeMillis() - INTERACTION_CACHE_TTL_MILLIS;
 
-        searchCacheAt.entrySet().removeIf(entry -> {
-            if (entry.getValue() >= cutoff) {
-                return false;
-            }
-
-            Long cachedUserId = entry.getKey();
-            searchCache.remove(cachedUserId);
-            searchOffset.remove(cachedUserId);
-            searchCurrentIndex.remove(cachedUserId);
-            return true;
-        });
-
-        favoriteLinkCacheAt.entrySet().removeIf(entry -> {
-            if (entry.getValue() >= cutoff) {
-                return false;
-            }
-
-            favoriteLinkCache.remove(entry.getKey());
-            return true;
-        });
+        searchCache.values().removeIf(page -> page.createdAt() <= cutoff);
     }
 
-    private void sendListingCard(long chatId, long userId, ListingDto l, int index, int total) throws TelegramApiException {
+    private void sendListingCard(long chatId, long userId, ListingDto l, int index, int total, String pageId) throws TelegramApiException {
         Language lang = getUserLanguage(userId);
 
         ListingCard card = ListingCard.format(l.title(), l.priceCzk(), l.locality(),
@@ -3338,7 +3343,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
                                 .photo(new InputFile(l.photoUrl()))
                                 .caption(card.text())
                                 .captionEntities(card.entities())
-                                .replyMarkup(Keyboards.listingPagerKeyboard(tokenValue, link, lang))
+                                .replyMarkup(Keyboards.listingPagerKeyboard(tokenValue, link, lang, pageId, index, total))
                                 .build()
                 );
                 return;
@@ -3352,7 +3357,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
                         .chatId(chatId)
                         .text(card.text())
                         .entities(card.entities())
-                        .replyMarkup(Keyboards.listingPagerKeyboard(tokenValue, link, lang))
+                        .replyMarkup(Keyboards.listingPagerKeyboard(tokenValue, link, lang, pageId, index, total))
                         .build()
         );
     }

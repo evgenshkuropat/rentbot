@@ -47,17 +47,8 @@ public class FavoriteService {
     }
 
     @Transactional
-    public boolean removeFavorite(Long userId, String link) {
-        if (link == null || link.isBlank()) {
-            return false;
-        }
-
-        if (!favoriteListingRepo.existsByTelegramUserIdAndLink(userId, link)) {
-            return false;
-        }
-
-        favoriteListingRepo.deleteByTelegramUserIdAndLink(userId, link);
-        return true;
+    public boolean removeFavorite(Long userId, Long favoriteId) {
+        return favoriteListingRepo.removeOwnedFavorite(userId, favoriteId) == 1;
     }
 
     public long countAll() {

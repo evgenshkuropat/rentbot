@@ -31,8 +31,8 @@ class OwnerListingCardTest {
                     "Owner", "today", "Premium", "1/20", lang, contact);
             assertThat(card.text()).contains(contact).hasSizeLessThanOrEqualTo(1024);
             for (var keyboard : List.of(Keyboards.listingKeyboard("t", "owner:7", lang),
-                    Keyboards.listingPagerKeyboard("t", "owner:7", lang),
-                    Keyboards.favoriteKeyboard("7", "owner:7", lang))) {
+                    Keyboards.listingPagerKeyboard("t", "owner:7", lang, "page", 1, 3),
+                    Keyboards.favoriteKeyboard(7L, "owner:7", lang))) {
                 var action = keyboard.getKeyboard().getFirst().getFirst();
                 assertThat(action.getCallbackData()).isEqualTo("LISTING:OWNER:7");
                 assertThat(action.getUrl()).isNull();

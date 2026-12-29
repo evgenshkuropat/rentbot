@@ -20,6 +20,11 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 
+import com.yourapp.rentbot.service.dto.ListingDto;
+import com.yourapp.rentbot.service.NotificationService;
+import com.yourapp.rentbot.service.ListingCacheService;
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import java.util.List;
 import java.util.Optional;
 
@@ -45,6 +50,7 @@ class WelcomeNavigationTest {
         ReflectionTestUtils.setField(bot, "flowService", flow);
         ReflectionTestUtils.setField(bot, "messageService", messages);
         ReflectionTestUtils.setField(bot, "telegramClient", client);
+        ReflectionTestUtils.setField(bot, "searchCache", new java.util.HashMap<>());
         ReflectionTestUtils.setField(bot, "ownerListingFormHandler", mock(OwnerListingFormHandler.class));
     }
 
@@ -100,6 +106,125 @@ class WelcomeNavigationTest {
         assertThat(text.getAllValues().getFirst().getReplyMarkup())
                 .isEqualTo(Keyboards.persistentNavKeyboard(Language.UA));
         assertThat(filter.isActive()).isTrue();
+    }
+
+    @Test void resumesBudgetInsteadOfResettingOnStart() throws Exception {
+        filter.setOnboarded(true);
+        filter.setStep(FlowStep.MAX_PRICE);
+        filter.setLayout("2");
+        start();
+        assertThat(lastText().getReplyMarkup()).isEqualTo(Keyboards.priceKeyboard(Language.UA));
+        verify(flow, never()).reset(USER_ID);
+    }
+
+    @Test void backMovesOneStepAndRepeatedOldButtonDoesNothing() throws Exception {
+        ReflectionTestUtils.setField(bot, "filterEditMode", new java.util.HashMap<>());
+        filter.setStep(FlowStep.MAX_PRICE);
+        filter.setLayout("2");
+        click("SETUP:BACK:MAX_PRICE");
+        assertThat(filter.getStep()).isEqualTo(FlowStep.LAYOUT);
+        assertThat(lastText().getReplyMarkup()).isEqualTo(Keyboards.layoutKeyboard(Language.UA));
+        click("SETUP:BACK:MAX_PRICE");
+        assertThat(filter.getStep()).isEqualTo(FlowStep.LAYOUT);
+        verify(flow).save(filter);
+    }
+
+    @Test void oldSetupButtonsCannotOverwriteActiveSearch() throws Exception {
+        filter.setStep(FlowStep.CONFIRM);
+        filter.setOnboarded(true);
+        filter.setActive(true);
+        filter.setLayout("2");
+        filter.setMaxPrice(15000);
+        for (String action : List.of("ONBOARDING:START", "REGION:BRNO", "GROUP:BRNO_ALL",
+                "LAYOUT:4", "PRICE:30000", "PRICE:bad", "SETUP:BACK:LAYOUT")) click(action);
+        assertThat(filter.isActive()).isTrue();
+        assertThat(filter.getMaxPrice()).isEqualTo(15000);
+        assertThat(filter.getLayout()).isEqualTo("2");
+        verify(flow, never()).save(any());
+        verify(flow, never()).reset(USER_ID);
+    }
+
+    @Test void allLanguagesHaveLocalMessagesAndOnlyValidDirections() {
+        for (var lang : Language.values()) {
+            for (String key : List.of("button.expired", "favorites.expired", "city.unavailable")) {
+                assertThat(messages.get(lang, key)).isNotBlank().isNotEqualTo(key);
+            }
+            var back = Keyboards.priceKeyboard(lang).getKeyboard().getLast().getFirst();
+            assertThat(back.getCallbackData()).isEqualTo("SETUP:BACK:MAX_PRICE");
+            for (int i = 0; i < 3; i++) {
+                var buttons = Keyboards.listingPagerKeyboard("t", "owner:7", lang, "page", i, 3)
+                        .getKeyboard().getLast();
+                assertThat(buttons).hasSize(i == 1 ? 2 : 1);
+                if (i > 0) assertThat(buttons.getFirst().getCallbackData()).isEqualTo("LISTING:PREV:page");
+                if (i < 2) assertThat(buttons.getLast().getCallbackData()).isEqualTo("LISTING:NEXT:page");
+            }
+            assertThat(Keyboards.listingPagerKeyboard("t", "owner:7", lang, "page", 0, 1))
+                    .isEqualTo(Keyboards.listingKeyboard("t", "owner:7", lang));
+        }
+    }
+
+    @Test void oldArrowsCannotMoveNewResultsAndBackSkipsUnavailableFlat() throws Exception {
+        ReflectionTestUtils.setField(bot, "listingCacheService", new ListingCacheService());
+        var notifications = mock(NotificationService.class);
+        ReflectionTestUtils.setField(bot, "notificationService", notifications);
+        var rows = java.util.stream.IntStream.range(1, 4).mapToObj(i ->
+                new ListingDto("Flat " + i, 15000, "https://example.test/" + i, "2+kk",
+                        "Praha", "", "Sreality", null)).toList();
+        when(notifications.isAvailableForDelivery(any())).thenReturn(true);
+        ReflectionTestUtils.invokeMethod(bot, "startPagedSearch", USER_ID, USER_ID, rows);
+        String old = arrow(lastText());
+        ReflectionTestUtils.invokeMethod(bot, "startPagedSearch", USER_ID, USER_ID, rows);
+        String next = arrow(lastText());
+        click(old);
+        assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "button.expired"));
+        click(next);
+        assertThat(lastText().getText()).contains("Flat 2");
+        click(arrow(lastText()));
+        var third = lastText();
+        assertThat(third.getText()).contains("Flat 3");
+        when(notifications.isAvailableForDelivery(rows.get(1))).thenReturn(false);
+        click(arrow(third));
+        assertThat(lastText().getText()).contains("Flat 1");
+    }
+
+    @Test void emptyNewSearchInvalidatesPreviousButtons() throws Exception {
+        ReflectionTestUtils.setField(bot, "listingCacheService", new ListingCacheService());
+        var notifications = mock(NotificationService.class);
+        ReflectionTestUtils.setField(bot, "notificationService", notifications);
+        when(notifications.isAvailableForDelivery(any())).thenReturn(true);
+        var row = new ListingDto("Flat", 15000, "https://example.test/1", "2+kk",
+                "Praha", "", "Sreality", null);
+        ReflectionTestUtils.invokeMethod(bot, "startPagedSearch", USER_ID, USER_ID, List.of(row, row));
+        String old = arrow(lastText());
+        var parser = mock(ParserService.class);
+        when(parser.findNewListings(USER_ID)).thenReturn(List.of());
+        ReflectionTestUtils.setField(bot, "parserService", parser);
+        ReflectionTestUtils.invokeMethod(bot, "findFreshListings", USER_ID);
+        click(old);
+        assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "search.results.saved.empty"));
+    }
+
+    private String arrow(SendMessage message) {
+        return ((InlineKeyboardMarkup) message.getReplyMarkup()).getKeyboard().getLast().getLast().getCallbackData();
+    }
+
+    private SendMessage lastText() throws Exception {
+        var text = ArgumentCaptor.forClass(SendMessage.class);
+        verify(client, atLeastOnce()).execute(text.capture());
+        return text.getValue();
+    }
+
+    private void click(String data) {
+        var callback = mock(CallbackQuery.class);
+        var message = mock(Message.class);
+        when(message.getChatId()).thenReturn(USER_ID);
+        when(callback.getMessage()).thenReturn(message);
+        when(callback.getFrom()).thenReturn(new User(USER_ID, "Test", false));
+        when(callback.getId()).thenReturn("callback");
+        when(callback.getData()).thenReturn(data);
+        var update = new Update();
+        update.setCallbackQuery(callback);
+        ReflectionTestUtils.invokeMethod(bot, "onCallback", update);
     }
 
     private void start() {

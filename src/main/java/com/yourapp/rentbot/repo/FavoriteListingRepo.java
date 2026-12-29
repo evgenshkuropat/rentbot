@@ -13,5 +13,7 @@ public interface FavoriteListingRepo extends JpaRepository<FavoriteListing, Long
 
     long countByTelegramUserId(Long telegramUserId);
 
-    void deleteByTelegramUserIdAndLink(Long telegramUserId, String link);
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("delete from FavoriteListing f where f.telegramUserId = ?1 and f.id = ?2")
+    int removeOwnedFavorite(Long userId, Long favoriteId);
 }

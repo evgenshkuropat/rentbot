@@ -13,6 +13,9 @@ public class MessageService {
     public MessageService() {
 
         Map<String, String> ua = Map.ofEntries(
+                Map.entry("button.expired", "Ця кнопка застаріла. Відкрийте останнє повідомлення або меню."),
+                Map.entry("favorites.expired", "Картка застаріла. Відкрийте оголошення знову та додайте його в обране."),
+                Map.entry("city.unavailable", "Список міст тимчасово недоступний. Спробуйте пізніше."),
                 Map.entry("language.choose", "Оберіть мову 👇"),
                 Map.entry("language.updated", "🌐 Мову оновлено"),
 
@@ -102,6 +105,9 @@ public class MessageService {
         );
 
         Map<String, String> ru = Map.ofEntries(
+                Map.entry("button.expired", "Эта кнопка устарела. Откройте последнее сообщение или меню."),
+                Map.entry("favorites.expired", "Карточка устарела. Откройте объявление заново и добавьте его в избранное."),
+                Map.entry("city.unavailable", "Список городов временно недоступен. Попробуйте позже."),
                 Map.entry("language.choose", "Выберите язык 👇"),
                 Map.entry("language.updated", "🌐 Язык обновлён"),
 
@@ -191,6 +197,9 @@ public class MessageService {
         );
 
         Map<String, String> cz = Map.ofEntries(
+                Map.entry("button.expired", "Toto tlačítko již není platné. Otevřete poslední zprávu nebo nabídku."),
+                Map.entry("favorites.expired", "Platnost karty vypršela. Otevřete inzerát znovu a přidejte ho do oblíbených."),
+                Map.entry("city.unavailable", "Seznam měst je dočasně nedostupný. Zkuste to později."),
                 Map.entry("language.choose", "Vyberte jazyk 👇"),
                 Map.entry("language.updated", "🌐 Jazyk byl změněn"),
 
@@ -280,6 +289,9 @@ public class MessageService {
         );
 
         Map<String, String> en = Map.ofEntries(
+                Map.entry("button.expired", "This button has expired. Open the latest message or the menu."),
+                Map.entry("favorites.expired", "This card has expired. Open the listing again to add it to favorites."),
+                Map.entry("city.unavailable", "The city list is temporarily unavailable. Please try again later."),
                 Map.entry("language.choose", "Choose language 👇"),
                 Map.entry("language.updated", "🌐 Language updated"),
 

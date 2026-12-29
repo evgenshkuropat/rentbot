@@ -97,7 +97,7 @@ public class Keyboards {
                 .build();
     }
 
-    public static InlineKeyboardMarkup regionGroupsKeyboard(List<RegionGroup> groups) {
+    public static InlineKeyboardMarkup regionGroupsKeyboard(List<RegionGroup> groups, Language lang) {
         List<RegionGroup> sorted = sortedRegionGroups(groups);
 
         List<InlineKeyboardRow> rows = new ArrayList<>();
@@ -111,9 +111,18 @@ public class Keyboards {
             ));
         }
 
+        rows.add(setupBack(lang, "DISTRICT_GROUP"));
         return InlineKeyboardMarkup.builder()
                 .keyboard(rows)
                 .build();
+    }
+
+    private static InlineKeyboardRow setupBack(Language lang, String step) {
+        return new InlineKeyboardRow(button(switch (lang) {
+            case EN -> "⬅️ Back";
+            case CZ -> "⬅️ Zpět";
+            case UA, RU -> "⬅️ Назад";
+        }, "SETUP:BACK:" + step));
     }
 
     private static int prahaGroupOrder(String code) {
@@ -171,6 +180,7 @@ public class Keyboards {
                 }, "LAYOUT:4")
         ));
 
+        rows.add(setupBack(lang, "LAYOUT"));
         return InlineKeyboardMarkup.builder()
                 .keyboard(rows)
                 .build();
@@ -202,6 +212,7 @@ public class Keyboards {
                 button("30 000 Kč", "PRICE:30000")
         ));
 
+        rows.add(setupBack(lang, "MAX_PRICE"));
         return InlineKeyboardMarkup.builder()
                 .keyboard(rows)
                 .build();
@@ -653,23 +664,6 @@ public class Keyboards {
                 .build();
     }
 
-    public static InlineKeyboardMarkup removeFromFavoritesKeyboard(String key, Language lang) {
-        InlineKeyboardRow row = new InlineKeyboardRow();
-        row.add(InlineKeyboardButton.builder()
-                .text(switch (lang) {
-                    case RU -> "❌ Убрать из избранного";
-                    case CZ -> "❌ Odebrat z oblíbených";
-                    case EN -> "❌ Remove from favorites";
-                    default -> "❌ Прибрати з обраного";
-                })
-                .callbackData("FAV:REMOVE:" + key)
-                .build());
-
-        return InlineKeyboardMarkup.builder()
-                .keyboard(List.of(row))
-                .build();
-    }
-
     public static InlineKeyboardMarkup languageKeyboard() {
         InlineKeyboardRow row1 = new InlineKeyboardRow();
         row1.add(InlineKeyboardButton.builder()
@@ -749,7 +743,7 @@ public class Keyboards {
                 .build();
     }
 
-    public static InlineKeyboardMarkup favoriteKeyboard(String key, String link, Language lang) {
+    public static InlineKeyboardMarkup favoriteKeyboard(Long favoriteId, String link, Language lang) {
         InlineKeyboardRow row1 = listingAction(link, lang);
 
         InlineKeyboardRow row2 = new InlineKeyboardRow();
@@ -760,7 +754,7 @@ public class Keyboards {
                     case EN -> "❌ Remove from favorites";
                     default -> "❌ Прибрати з обраного";
                 })
-                .callbackData("FAV:REMOVE:" + key)
+                .callbackData("FAV:REMOVE:ID:" + favoriteId)
                 .build());
 
         return InlineKeyboardMarkup.builder()
@@ -988,23 +982,24 @@ public class Keyboards {
                 .build();
     }
 
-    public static InlineKeyboardMarkup listingPagerKeyboard(String token, String link, Language lang) {
-        InlineKeyboardRow navigation = new InlineKeyboardRow(
-                button(switch (lang) {
+    public static InlineKeyboardMarkup listingPagerKeyboard(String token, String link, Language lang,
+                                                           String pageId, int index, int total) {
+        InlineKeyboardRow navigation = new InlineKeyboardRow();
+        if (index > 0) navigation.add(button(switch (lang) {
                     case RU -> "⬅️ Назад";
                     case CZ -> "⬅️ Zpět";
                     case EN -> "⬅️ Back";
                     default -> "⬅️ Назад";
-                }, "LISTING:PREV"),
-                button(switch (lang) {
+                }, "LISTING:PREV:" + pageId));
+        if (index + 1 < total) navigation.add(button(switch (lang) {
                     case RU -> "Вперёд ➡️";
                     case CZ -> "Dále ➡️";
                     case EN -> "Next ➡️";
                     default -> "Далі ➡️";
-                }, "LISTING:NEXT"));
+                }, "LISTING:NEXT:" + pageId));
 
         List<InlineKeyboardRow> rows = new ArrayList<>(listingKeyboard(token, link, lang).getKeyboard());
-        rows.add(navigation);
+        if (!navigation.isEmpty()) rows.add(navigation);
         return InlineKeyboardMarkup.builder().keyboard(rows).build();
     }
 }
