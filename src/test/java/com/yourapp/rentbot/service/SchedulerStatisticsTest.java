@@ -258,6 +258,35 @@ class SchedulerStatisticsTest {
         assertThat(scheduler.getLastRunStats().parserRuns()).isZero();
     }
 
+    @Test
+    void tenThousandActiveUsersShareRegionalReadsAndKnownListings() throws Exception {
+        var group = java.util.stream.LongStream.rangeClosed(1, 10_000).mapToObj(id -> {
+            var filter = user(id);
+            filter.getRegion().setCode("REGION_" + (id % 29));
+            return filter;
+        }).toList();
+        var rows = rows();
+        var links = rows.stream().map(ListingDto::link).collect(java.util.stream.Collectors.toSet());
+        when(users.findAllActiveFull()).thenReturn(group);
+        when(parsers.fetchListingsForFilter(any())).thenReturn(rows);
+        when(notifications.historyForUsers(anyList(), eq(rows))).thenAnswer(call -> {
+            List<Long> ids = call.getArgument(0);
+            return ids.stream().collect(java.util.stream.Collectors.toMap(id -> id, id -> links));
+        });
+        when(parsers.filterForScheduler(eq(rows), any(), eq(links))).thenReturn(result(rows));
+        var scheduler = scheduler();
+        scheduler.tick();
+
+        // Each region has 344 or 345 users, hence 11 reads of up to 32 users each.
+        verify(parsers, times(29)).fetchListingsForFilter(any());
+        verify(notifications, times(319)).historyForUsers(argThat(ids -> ids.size() <= 32), eq(rows));
+        verify(notifications, never()).alreadySentLinks(anyLong(), any());
+        verify(notifications, never()).sendWithOutcome(any(), any(), anyBoolean());
+        assertThat(scheduler.getLastDeliveryOutcomes())
+                .containsOnlyKeys(NotificationService.DeliveryOutcome.ALREADY_SENT)
+                .containsEntry(NotificationService.DeliveryOutcome.ALREADY_SENT, 50_000);
+    }
+
     private SchedulerService scheduler() {
         return new SchedulerService(users, parsers, notifications, premium, offers, 5, 10);
     }

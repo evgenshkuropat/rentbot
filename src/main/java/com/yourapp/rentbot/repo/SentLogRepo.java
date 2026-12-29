@@ -44,6 +44,14 @@ public interface SentLogRepo extends JpaRepository<SentLog, Long> {
     @Query("delete from SentLog s where s.pendingUntil <= :now")
     int releaseExpired(@Param("now") Instant now);
 
+    @Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("""
+            update SentLog s set s.pendingUntil = null, s.sentAt = :sentAt
+            where s.id = :id and s.pendingUntil is not null
+            """)
+    int confirmDelivery(@Param("id") Long id, @Param("sentAt") Instant sentAt);
+
     long countBySentAtAfterAndPendingUntilIsNull(Instant cutoff);
 
     long countByTelegramUserIdAndPendingUntilIsNull(Long telegramUserId);

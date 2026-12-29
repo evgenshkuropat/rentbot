@@ -170,10 +170,12 @@ public class NotificationService {
             return DeliveryOutcome.UNCERTAIN;
         }
 
-        reservation.setPendingUntil(null);
-        reservation.setSentAt(Instant.ofEpochMilli(clock.getAsLong()));
         try {
-            sentLogRepo.save(reservation);
+            Instant deliveredAt = Instant.ofEpochMilli(clock.getAsLong());
+            if (sentLogRepo.confirmDelivery(reservation.getId(), deliveredAt) != 1) {
+                log.error("Telegram accepted listing but reservation is no longer pending id={}", reservation.getId());
+                return DeliveryOutcome.SENT_UNRECORDED;
+            }
             return DeliveryOutcome.SENT;
         } catch (RuntimeException e) {
             log.error("Telegram accepted listing but history confirmation failed reservationId={}", reservation.getId(), e);
@@ -197,14 +199,16 @@ public class NotificationService {
 
     Map<Long, Set<String>> historyForUsers(List<Long> userIds, List<ListingDto> listings) {
         if (userIds.isEmpty()) return Map.of();
-        Set<String> links = new HashSet<>();
+        // Keep one regional URL instance in pending histories instead of one JDBC string per user.
+        Map<String, String> regionalLinks = new HashMap<>();
         Map<String, Set<String>> linksByFlat = new HashMap<>();
         for (ListingDto row : listings) {
             if (row.link() == null || row.link().isBlank()) continue;
-            links.add(row.link());
+            regionalLinks.putIfAbsent(row.link(), row.link());
             String flat = fingerprint(row);
             if (flat != null) linksByFlat.computeIfAbsent(flat, ignored -> new HashSet<>()).add(row.link());
         }
+        Set<String> links = regionalLinks.keySet();
         if (links.isEmpty()) return Map.of();
 
         Instant since = Instant.ofEpochMilli(clock.getAsLong()).minus(repostDays, ChronoUnit.DAYS);
@@ -214,7 +218,8 @@ public class NotificationService {
                 : sentLogRepo.findDeliveryHistory(userIds, links, linksByFlat.keySet(), since);
         for (var entry : matches) {
             Set<String> sent = history.computeIfAbsent(entry.telegramUserId(), ignored -> new HashSet<>());
-            if (links.contains(entry.listingKey())) sent.add(entry.listingKey());
+            String exact = regionalLinks.get(entry.listingKey());
+            if (exact != null) sent.add(exact);
             // An exact link may match even outside the repost window.
             if (!entry.sentAt().isBefore(since)) {
                 sent.addAll(linksByFlat.getOrDefault(entry.flatFingerprint(), Set.of()));

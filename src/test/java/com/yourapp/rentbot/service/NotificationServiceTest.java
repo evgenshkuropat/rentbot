@@ -36,13 +36,13 @@ class NotificationServiceTest {
     void failedHistoryWriteAfterSuccessfulPhotoDoesNotSendTextAgain() throws Exception {
         var row = photoListing("https://images.example/flat.jpg");
         when(listingCacheService.put(row)).thenReturn("token");
-        when(sentLogRepo.save(any())).thenThrow(new IllegalStateException("History unavailable"));
+        when(sentLogRepo.confirmDelivery(any(), any())).thenThrow(new IllegalStateException("History unavailable"));
 
         assertThat(service().sendWithOutcome(activeUser(100L), row, false))
                 .isEqualTo(NotificationService.DeliveryOutcome.SENT_UNRECORDED);
         verify(telegramClient).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
         org.mockito.Mockito.verifyNoMoreInteractions(telegramClient);
-        verify(sentLogRepo).save(any());
+        verify(sentLogRepo).confirmDelivery(any(), any());
     }
 
     @Test
@@ -51,7 +51,7 @@ class NotificationServiceTest {
         when(telegramClient.execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class)))
                 .thenThrow(new org.telegram.telegrambots.meta.exceptions.TelegramApiException("Server error"));
         assertThat(service().sendWithOutcome(activeUser(100L), row, false)).isEqualTo(NotificationService.DeliveryOutcome.UNCERTAIN);
-        verify(sentLogRepo, org.mockito.Mockito.never()).save(any());
+        verify(sentLogRepo, org.mockito.Mockito.never()).confirmDelivery(any(), any());
     }
 
     @Test
@@ -83,7 +83,7 @@ class NotificationServiceTest {
         when(realFreeParser.availabilityFor(listing)).thenReturn(RealFreeParser.Availability.INACTIVE);
         assertThat(service().sendWithOutcome(activeUser(103L), listing, false)).isEqualTo(NotificationService.DeliveryOutcome.UNAVAILABLE);
         verifyNoInteractions(telegramClient, listingCacheService, userFilterRepo);
-        verify(sentLogRepo, org.mockito.Mockito.never()).save(any());
+        verify(sentLogRepo, org.mockito.Mockito.never()).confirmDelivery(any(), any());
     }
 
     @Test
@@ -92,17 +92,18 @@ class NotificationServiceTest {
         when(realFreeParser.availabilityFor(listing)).thenReturn(RealFreeParser.Availability.UNKNOWN);
         assertThat(service().sendIfNotSent(activeUser(104L), listing)).isFalse();
         verifyNoInteractions(telegramClient, listingCacheService, userFilterRepo);
-        verify(sentLogRepo, org.mockito.Mockito.never()).save(any());
+        verify(sentLogRepo, org.mockito.Mockito.never()).confirmDelivery(any(), any());
     }
 
     @Test
     void deliversVerifiedActiveRealFreeAndRecordsSuccessfulSend() throws Exception {
+        when(sentLogRepo.confirmDelivery(any(), any())).thenReturn(1);
         var listing = realFreeListing();
         when(realFreeParser.availabilityFor(listing)).thenReturn(RealFreeParser.Availability.ACTIVE);
         when(listingCacheService.put(listing)).thenReturn("token");
         assertThat(service().sendWithOutcome(activeUser(105L), listing, false)).isEqualTo(NotificationService.DeliveryOutcome.SENT);
         verify(telegramClient).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class));
-        verify(sentLogRepo).save(any(com.yourapp.rentbot.domain.SentLog.class));
+        verify(sentLogRepo).confirmDelivery(any(), any());
     }
 
     @Test
@@ -116,6 +117,7 @@ class NotificationServiceTest {
 
     @Test
     void cachesPhotoDownloadFailureAcrossUsersAndRetriesAfterExpiry() throws Exception {
+        when(sentLogRepo.confirmDelivery(any(), any())).thenReturn(1);
         var now = new java.util.concurrent.atomic.AtomicLong(1);
         NotificationService service = new NotificationService(telegramClient, sentLogRepo, userFilterRepo,
                 listingCacheService, realFreeParser, now::get);
@@ -127,7 +129,7 @@ class NotificationServiceTest {
         assertThat(service.sendIfNotSent(activeUser(202), row)).isTrue();
         verify(telegramClient, org.mockito.Mockito.times(1)).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
         verify(telegramClient, org.mockito.Mockito.times(2)).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class));
-        verify(sentLogRepo, org.mockito.Mockito.times(2)).save(any(com.yourapp.rentbot.domain.SentLog.class));
+        verify(sentLogRepo, org.mockito.Mockito.times(2)).confirmDelivery(any(), any());
         now.addAndGet(30 * 60 * 1000L);
         assertThat(service.sendIfNotSent(activeUser(203), row)).isTrue();
         verify(telegramClient, org.mockito.Mockito.times(2)).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
@@ -135,6 +137,7 @@ class NotificationServiceTest {
 
     @Test
     void photoRateLimitPausesDeliveriesAndOffersWithoutTextFallback() throws Exception {
+        when(sentLogRepo.confirmDelivery(any(), any())).thenReturn(1);
         var now = new java.util.concurrent.atomic.AtomicLong(1);
         var service = new NotificationService(telegramClient, sentLogRepo, userFilterRepo,
                 listingCacheService, realFreeParser, now::get);
@@ -171,6 +174,7 @@ class NotificationServiceTest {
 
     @Test
     void blockedUserDoesNotPoisonPhotoForOtherUsers() throws Exception {
+        when(sentLogRepo.confirmDelivery(any(), any())).thenReturn(1);
         var service = service();
         var row = photoListing("https://images.example/flat.jpg");
         when(listingCacheService.put(any())).thenReturn("token");
@@ -181,6 +185,16 @@ class NotificationServiceTest {
         assertThat(service.sendIfNotSent(activeUser(207), row)).isTrue();
         verify(telegramClient, org.mockito.Mockito.times(2)).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendPhoto.class));
         verify(telegramClient, org.mockito.Mockito.never()).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class));
+    }
+
+    @Test
+    void missingReservationAfterAcceptanceIsReportedWithoutRetry() throws Exception {
+        var row = listing("https://example.test/missing");
+        when(listingCacheService.put(row)).thenReturn("token");
+        assertThat(service().sendWithOutcome(activeUser(100L), row, false))
+                .isEqualTo(NotificationService.DeliveryOutcome.SENT_UNRECORDED);
+        verify(telegramClient).execute(any(org.telegram.telegrambots.meta.api.methods.send.SendMessage.class));
+        org.mockito.Mockito.verifyNoMoreInteractions(telegramClient);
     }
 
     private static ListingDto photoListing(String photo) {

@@ -10,7 +10,11 @@ import java.util.List;
 
 public interface PremiumSearchRepo extends JpaRepository<PremiumSearch, Long> {
     Optional<PremiumSearch> findByTelegramUserId(Long telegramUserId);
-    Optional<PremiumSearch> findByTelegramUserIdAndActiveTrue(Long telegramUserId);
+    @Query("""
+            select s from PremiumSearch s left join fetch s.region left join fetch s.regionGroup
+            where s.telegramUserId = :userId and s.active = true
+            """)
+    Optional<PremiumSearch> findByTelegramUserIdAndActiveTrue(@Param("userId") Long telegramUserId);
     @Query("select s from PremiumSearch s left join fetch s.region left join fetch s.regionGroup where s.active = true")
     List<PremiumSearch> findByActiveTrue();
 

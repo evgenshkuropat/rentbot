@@ -23,6 +23,56 @@ import static org.mockito.Mockito.*;
 })
 class RepostHistoryTest {
     @Autowired SentLogRepo history;
+    @Autowired jakarta.persistence.EntityManager em;
+
+    private java.util.concurrent.atomic.AtomicInteger statementCount() {
+        var count = new java.util.concurrent.atomic.AtomicInteger();
+        em.unwrap(org.hibernate.Session.class).addEventListeners(new org.hibernate.BaseSessionEventListener() {
+            @Override public void jdbcPrepareStatementStart() { count.incrementAndGet(); }
+        });
+        return count;
+    }
+
+    @Test void detachedReservationIsConfirmedInOneStatementAndOnlyOnce() {
+        var row = new SentLog();
+        row.setTelegramUserId(123L);
+        row.setListingKey("flat");
+        Instant at = Instant.ofEpochMilli(now.get());
+        row.setPendingUntil(at.plusSeconds(1800));
+        history.saveAndFlush(row);
+        em.clear();
+        var count = statementCount();
+        assertThat(history.confirmDelivery(row.getId(), at)).isOne();
+        assertThat(count.get()).isOne();
+        assertThat(history.confirmDelivery(row.getId(), at.plusSeconds(30))).isZero();
+        var result = history.findById(row.getId()).orElseThrow();
+        assertThat(result.getSentAt()).isEqualTo(at);
+        assertThat(result.getPendingUntil()).isNull();
+    }
+
+    @Test void livePremiumCheckLoadsBothRegionsInOneStatement() {
+        var search = new com.yourapp.rentbot.domain.PremiumSearch();
+        search.setTelegramUserId(123L);
+        search.setActive(true);
+        var region = new com.yourapp.rentbot.domain.Region();
+        region.setCode("PRAHA");
+        region.setTitle("Praha");
+        em.persist(region);
+        var group = new com.yourapp.rentbot.domain.RegionGroup();
+        group.setRegion(region);
+        group.setCode("PRAHA_ALL");
+        group.setTitle("All");
+        em.persist(group);
+        search.setRegion(region);
+        search.setRegionGroup(group);
+        searches.saveAndFlush(search);
+        em.clear();
+        var count = statementCount();
+        var current = searches.findByTelegramUserIdAndActiveTrue(123L).orElseThrow();
+        assertThat(current.getRegion().getCode()).isEqualTo("PRAHA");
+        assertThat(current.getRegionGroup().getCode()).isEqualTo("PRAHA_ALL");
+        assertThat(count.get()).isOne();
+    }
     @Autowired com.yourapp.rentbot.repo.UserFilterRepo users;
     @Autowired com.yourapp.rentbot.repo.PremiumSearchRepo searches;
 
