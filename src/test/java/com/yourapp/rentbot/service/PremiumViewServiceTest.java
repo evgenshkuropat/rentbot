@@ -10,6 +10,20 @@ class PremiumViewServiceTest {
 
     private final PremiumViewService view = new PremiumViewService();
 
+    @Test void compactOfferKeepsBenefitsBeforePaymentInstructions() {
+        for (var lang : Language.values()) {
+            String offer = view.paymentIntro(lang);
+            assertThat(offer).startsWith("⭐ PREMIUM — 350 ⭐")
+                    .contains("💎", "✅", "🔎", "⚡", "🏠", "🔑")
+                    .doesNotContain("FREE / PREMIUM", "%d");
+            assertThat(offer.indexOf("💎")).isLessThan(offer.indexOf("✅"));
+            assertThat(offer.indexOf("✅")).isLessThan(offer.indexOf("⚡"));
+            assertThat(offer.indexOf("⚡")).isLessThan(offer.indexOf("🏠"));
+            assertThat(offer.indexOf("🏠")).isLessThan(offer.indexOf("🔑"));
+            assertThat(offer.indexOf("🔑")).isLessThan(offer.indexOf("/terms"));
+        }
+    }
+
     @Test void onlyStarsAreOfferedInAllLanguages() {
         for (var lang : Language.values()) {
             var buttons = Keyboards.premiumPaymentMethodsKeyboard(lang).getKeyboard();
