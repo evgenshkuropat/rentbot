@@ -1,6 +1,9 @@
 package com.yourapp.rentbot.service;
 
 import com.yourapp.rentbot.domain.PremiumSearch;
+import com.yourapp.rentbot.domain.Region;
+import com.yourapp.rentbot.domain.RegionGroup;
+import org.springframework.transaction.annotation.Transactional;
 import com.yourapp.rentbot.domain.UserFilter;
 import com.yourapp.rentbot.repo.PremiumSearchRepo;
 import com.yourapp.rentbot.repo.UserFilterRepo;
@@ -52,19 +55,25 @@ public class PremiumService {
                 .toList();
     }
 
-    public PremiumSearch getOrCreateSearch(UserFilter user) {
-        return premiumSearchRepo.findByTelegramUserId(user.getTelegramUserId()).orElseGet(() -> {
-            PremiumSearch search = new PremiumSearch();
-            search.setTelegramUserId(user.getTelegramUserId());
-            search.setActive(false);
-            search.setUpdatedAt(Instant.now());
-            return premiumSearchRepo.save(search);
-        });
-    }
-
-    public PremiumSearch save(PremiumSearch search) {
+    @Transactional
+    public Optional<PremiumSearch> saveCompletedSearch(Long userId, Region region, RegionGroup group,
+                                                       String layout, int price) {
+        if (region == null || layout == null || !layout.matches("ROOM|[1-4]") || price < 0 || price > 100_000
+                || (group != null && (region.getId() == null || !region.getId().equals(group.getRegion().getId())))) {
+            throw new IllegalArgumentException("Invalid second search");
+        }
+        // Serialize with subscription changes and recheck access at the point of saving.
+        var user = userFilterRepo.lockForPayment(userId).orElse(null);
+        if (!isActive(user)) return Optional.empty();
+        var search = premiumSearchRepo.findByTelegramUserId(userId).orElseGet(PremiumSearch::new);
+        search.setTelegramUserId(userId);
+        search.setRegion(region);
+        search.setRegionGroup(group);
+        search.setLayout(layout);
+        search.setMaxPrice(price);
+        search.setActive(true);
         search.setUpdatedAt(Instant.now());
-        return premiumSearchRepo.save(search);
+        return Optional.of(premiumSearchRepo.save(search));
     }
 
     public UserFilter asFilter(UserFilter user, PremiumSearch search) {

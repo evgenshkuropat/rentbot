@@ -66,11 +66,10 @@ class PremiumServiceTest {
         when(premiumSearchRepo.findByTelegramUserId(12L)).thenReturn(Optional.empty());
         when(premiumSearchRepo.save(any(PremiumSearch.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        PremiumSearch search = service.getOrCreateSearch(user);
-        search.setRegion(brno);
-        search.setLayout("2");
-        search.setMaxPrice(20_000);
-        search.setActive(true);
+        user.setPremiumUntil(Instant.now().plusSeconds(120));
+        when(userFilterRepo.lockForPayment(12L)).thenReturn(Optional.of(user));
+        PremiumSearch search = service.saveCompletedSearch(12L, brno, null, "2", 20_000).orElseThrow();
+        assertThat(search.isActive()).isTrue();
 
         UserFilter independent = service.asFilter(user, search);
 
@@ -79,6 +78,16 @@ class PremiumServiceTest {
         assertThat(independent.getLayout()).isEqualTo("2");
         assertThat(independent.getMaxPrice()).isEqualTo(20_000);
         assertThat(independent.isActive()).isTrue();
+    }
+
+    @Test
+    void expiryAtSaveLeavesStoredSearchUntouched() {
+        var user = user(12L);
+        user.setPremiumUntil(Instant.EPOCH);
+        when(userFilterRepo.lockForPayment(12L)).thenReturn(Optional.of(user));
+        var service = new PremiumService(userFilterRepo, premiumSearchRepo);
+        assertThat(service.saveCompletedSearch(12L, new Region(), null, "ROOM", 0)).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(premiumSearchRepo);
     }
 
     @Test

@@ -303,6 +303,17 @@ public class Keyboards {
         )).build();
     }
 
+    public static InlineKeyboardMarkup withSearchCancel(InlineKeyboardMarkup choices, Language lang) {
+        var rows = new ArrayList<>(choices.getKeyboard());
+        rows.add(new InlineKeyboardRow(button(switch (lang) {
+            case RU -> "↩️ Отмена";
+            case CZ -> "↩️ Zrušit";
+            case EN -> "↩️ Cancel";
+            default -> "↩️ Скасувати";
+        }, "PREMIUM:CANCEL_EDIT")));
+        return InlineKeyboardMarkup.builder().keyboard(rows).build();
+    }
+
     public static InlineKeyboardMarkup premiumRegionsKeyboard(List<Region> regions) {
         List<InlineKeyboardRow> rows = new ArrayList<>();
         List<Region> sorted = new ArrayList<>(regions);

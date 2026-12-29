@@ -1,6 +1,14 @@
 package com.yourapp.rentbot.bot;
 
 import com.yourapp.rentbot.domain.UserFilter;
+import com.yourapp.rentbot.domain.PremiumSearch;
+import com.yourapp.rentbot.domain.Region;
+import com.yourapp.rentbot.domain.RegionGroup;
+import com.yourapp.rentbot.repo.PremiumSearchRepo;
+import com.yourapp.rentbot.repo.RegionRepo;
+import com.yourapp.rentbot.repo.RegionGroupRepo;
+import com.yourapp.rentbot.service.PremiumService;
+import com.yourapp.rentbot.service.PremiumViewService;
 import com.yourapp.rentbot.flow.FlowService;
 import com.yourapp.rentbot.flow.FlowStep;
 import com.yourapp.rentbot.i18n.Language;
@@ -239,10 +247,87 @@ class WelcomeNavigationTest {
         return text.getValue();
     }
 
+    @Test
+    void secondSearchIsReplacedOnlyByCurrentBudgetButton() throws Exception {
+        var users = mock(UserFilterRepo.class);
+        var searches = mock(PremiumSearchRepo.class);
+        var regions = mock(RegionRepo.class);
+        var groups = mock(RegionGroupRepo.class);
+        var old = new PremiumSearch();
+        old.setTelegramUserId(USER_ID);
+        old.setRegion(new Region());
+        old.getRegion().setTitle("Kolín");
+        old.setActive(true);
+        old.setLayout("1");
+        old.setMaxPrice(15000);
+        filter.setTelegramUserId(USER_ID);
+        filter.setPremiumUntil(java.time.Instant.now().plusSeconds(600));
+        var prague = new Region();
+        ReflectionTestUtils.setField(prague, "id", 1L);
+        prague.setCode("PRAHA");
+        prague.setTitle("Praha");
+        prague.setHasDistricts(true);
+        var district = new RegionGroup();
+        district.setRegion(prague);
+        district.setCode("PRAHA_1_3");
+        district.setTitle("Praha 1-3");
+        when(regions.findAll()).thenReturn(List.of(prague));
+        when(regions.findByCode("PRAHA")).thenReturn(Optional.of(prague));
+        when(groups.findByRegionId(1L)).thenReturn(List.of(district));
+        when(groups.findByCode("PRAHA_1_3")).thenReturn(Optional.of(district));
+        when(users.lockForPayment(USER_ID)).thenReturn(Optional.of(filter));
+        when(searches.findByTelegramUserId(USER_ID)).thenReturn(Optional.of(old));
+        when(searches.save(old)).thenReturn(old);
+        ReflectionTestUtils.setField(bot, "premiumService", new PremiumService(users, searches));
+        ReflectionTestUtils.setField(bot, "premiumViewService", new PremiumViewService());
+        ReflectionTestUtils.setField(bot, "regionRepo", regions);
+        ReflectionTestUtils.setField(bot, "regionGroupRepo", groups);
+        ReflectionTestUtils.setField(bot, "searchDrafts", new InteractionCache<>(java.time.Duration.ofMinutes(30)));
+        var sequence = new java.util.concurrent.atomic.AtomicInteger();
+        when(client.execute(any(SendMessage.class))).thenAnswer(call -> {
+            var sent = new Message();
+            sent.setMessageId(sequence.incrementAndGet());
+            return sent;
+        });
+
+        click("PREMIUM:SETUP");
+        click("PREMIUM:REGION:PRAHA", 1);
+        click("PREMIUM:GROUP:PRAHA_1_3", 2);
+        click("PREMIUM:LAYOUT:2", 3);
+        verifyNoInteractions(searches);
+        click("PREMIUM:CANCEL_EDIT", 4);
+        click("PREMIUM:PRICE:25000", 4);
+        assertThat(lastText().getText()).isEqualTo(messages.get(Language.UA, "button.expired"));
+
+        click("PREMIUM:SETUP");
+        click("PREMIUM:REGION:PRAHA", 7);
+        click("PREMIUM:GROUP:PRAHA_1_3", 8);
+        click("PREMIUM:LAYOUT:3", 9);
+        click("PREMIUM:PRICE:25000", 4);
+        verify(searches, never()).save(any());
+        assertThat(old.getRegion().getTitle()).isEqualTo("Kolín");
+        assertThat(old.getLayout()).isEqualTo("1");
+        assertThat(old.getMaxPrice()).isEqualTo(15000);
+        assertThat(old.isActive()).isTrue();
+        click("PREMIUM:PRICE:0", 10);
+        click("PREMIUM:PRICE:18000", 10);
+        verify(searches, times(1)).save(old);
+        assertThat(old.getRegion()).isSameAs(prague);
+        assertThat(old.getRegionGroup()).isSameAs(district);
+        assertThat(old.getLayout()).isEqualTo("3");
+        assertThat(old.getMaxPrice()).isZero();
+        assertThat(old.isActive()).isTrue();
+    }
+
     private void click(String data) {
+        click(data, 0);
+    }
+
+    private void click(String data, int messageId) {
         var callback = mock(CallbackQuery.class);
         var message = mock(Message.class);
         when(message.getChatId()).thenReturn(USER_ID);
+        when(message.getMessageId()).thenReturn(messageId);
         when(callback.getMessage()).thenReturn(message);
         when(callback.getFrom()).thenReturn(new User(USER_ID, "Test", false));
         when(callback.getId()).thenReturn("callback");

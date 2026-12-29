@@ -60,6 +60,7 @@ import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.photo.PhotoSize;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 
@@ -120,6 +121,10 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
     private final AtomicBoolean searchStatusAutoRunning = new AtomicBoolean(false);
     private final AtomicBoolean premiumExpiryReminderAutoRunning = new AtomicBoolean(false);
     private final AtomicBoolean premiumSecondSearchReminderAutoRunning = new AtomicBoolean(false);
+
+    private record SearchDraft(long chatId, int messageId, List<String> choices,
+                               Region region, RegionGroup group, String layout) {}
+    private final InteractionCache<SearchDraft> searchDrafts = new InteractionCache<>(Duration.ofMinutes(30));
 
     private record SearchPage(List<ListingDto> rows, int index, String id, Instant premiumUntil) {}
     private final InteractionCache<SearchPage> searchCache = new InteractionCache<>(Duration.ofHours(6));
@@ -931,8 +936,11 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             case "PREMIUM:REQUEST", "PREMIUM:PAY", "PREMIUM:SEARCH_INFO", "PREMIUM:CONTEXTUAL_OFFER" -> true;
             default -> data.startsWith("PREMIUM:METHOD:");
         };
+        boolean searchEdit = data.startsWith("PREMIUM:REGION:") || data.startsWith("PREMIUM:GROUP:")
+                || data.startsWith("PREMIUM:LAYOUT:") || data.startsWith("PREMIUM:PRICE:")
+                || data.equals("PREMIUM:CANCEL_EDIT");
         // Keep payment buttons available for retry until Telegram accepts the next screen.
-        if (!data.startsWith("LISTING:") && !favoriteAddCallback && !premiumEntry
+        if (!data.startsWith("LISTING:") && !favoriteAddCallback && !premiumEntry && !searchEdit
                 && !data.equals("PREMIUM:STARS") && !data.equals("PREMIUM:SETUP")) {
             disableInlineKeyboard(update);
         }
@@ -1042,8 +1050,8 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             if (!premiumService.isActive(f)) {
                 sendPremiumIntro(chatId, userId, lang);
             } else {
-                premiumService.getOrCreateSearch(f);
-                send(chatId, premiumViewService.chooseRegion(lang), Keyboards.premiumRegionsKeyboard(regionRepo.findAll()));
+                promptSecondSearch(chatId, userId, lang, premiumViewService.chooseRegion(lang),
+                        Keyboards.premiumRegionsKeyboard(regionRepo.findAll()), null, null, null);
             }
             disableInlineKeyboard(update);
             return;
@@ -1074,55 +1082,9 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
-        if (data.startsWith("PREMIUM:REGION:")) {
-            if (!premiumService.isActive(f)) return;
-            String code = data.substring("PREMIUM:REGION:".length());
-            Region region = regionRepo.findByCode(code).orElse(null);
-            if (region == null) return;
-            PremiumSearch search = premiumService.getOrCreateSearch(f);
-            search.setRegion(region);
-            search.setRegionGroup(null);
-            premiumService.save(search);
-            List<RegionGroup> groups = region.isHasDistricts()
-                    ? regionGroupRepo.findByRegionId(region.getId()) : List.of();
-            if (groups.isEmpty()) {
-                send(chatId, premiumViewService.chooseLayout(lang), Keyboards.premiumLayoutKeyboard(lang));
-            } else {
-                send(chatId, premiumViewService.chooseDistrict(lang), Keyboards.premiumRegionGroupsKeyboard(groups));
-            }
-            return;
-        }
-
-        if (data.startsWith("PREMIUM:GROUP:")) {
-            if (!premiumService.isActive(f)) return;
-            RegionGroup group = regionGroupRepo.findByCode(data.substring("PREMIUM:GROUP:".length())).orElse(null);
-            if (group == null) return;
-            PremiumSearch search = premiumService.getOrCreateSearch(f);
-            if (search.getRegion() == null || !search.getRegion().getId().equals(group.getRegion().getId())) return;
-            search.setRegionGroup(group);
-            premiumService.save(search);
-            send(chatId, premiumViewService.chooseLayout(lang), Keyboards.premiumLayoutKeyboard(lang));
-            return;
-        }
-
-        if (data.startsWith("PREMIUM:LAYOUT:")) {
-            if (!premiumService.isActive(f)) return;
-            PremiumSearch search = premiumService.getOrCreateSearch(f);
-            search.setLayout(data.substring("PREMIUM:LAYOUT:".length()));
-            premiumService.save(search);
-            send(chatId, premiumViewService.choosePrice(lang), Keyboards.premiumPriceKeyboard(lang));
-            return;
-        }
-
-        if (data.startsWith("PREMIUM:PRICE:")) {
-            if (!premiumService.isActive(f)) return;
-            Integer price = parsePrice(data.substring("PREMIUM:PRICE:".length()));
-            PremiumSearch search = premiumService.getOrCreateSearch(f);
-            if (price == null || search.getRegion() == null || search.getLayout() == null) return;
-            search.setMaxPrice(price);
-            search.setActive(true);
-            premiumService.save(search);
-            send(chatId, premiumViewService.searchReady(lang, search), Keyboards.premiumSearchActionsKeyboard(lang));
+        if (searchEdit) {
+            editSecondSearch(chatId, userId, update.getCallbackQuery().getMessage().getMessageId(), data, f, lang);
+            disableInlineKeyboard(update);
             return;
         }
 
@@ -2300,6 +2262,64 @@ Please verify the information yourself — the bot only shares a useful source.
         };
     }
 
+    private void promptSecondSearch(long chatId, long userId, Language lang, String text, InlineKeyboardMarkup keyboard,
+                                    Region region, RegionGroup group, String layout) throws TelegramApiException {
+        var markup = Keyboards.withSearchCancel(keyboard, lang);
+        var choices = markup.getKeyboard().stream().flatMap(List::stream).map(button -> button.getCallbackData()).toList();
+        var message = telegramClient.execute(SendMessage.builder().chatId(chatId).text(text).replyMarkup(markup).build());
+        // Keep the previous step usable if Telegram failed to deliver the next one.
+        searchDrafts.put(userId, new SearchDraft(chatId, message.getMessageId(), choices, region, group, layout));
+    }
+
+    private void editSecondSearch(long chatId, long userId, int messageId, String data, UserFilter user, Language lang)
+            throws TelegramApiException {
+        var draft = searchDrafts.get(userId);
+        if (draft == null || draft.chatId() != chatId || draft.messageId() != messageId || !draft.choices().contains(data)) {
+            send(chatId, msg(userId, "button.expired"), Keyboards.mainMenuKeyboard(lang));
+            return;
+        }
+        if (data.equals("PREMIUM:CANCEL_EDIT")) {
+            searchDrafts.remove(userId);
+            showSearches(chatId, user, lang);
+            return;
+        }
+        if (!premiumService.isActive(user)) {
+            searchDrafts.remove(userId);
+            sendPremiumIntro(chatId, userId, lang);
+            return;
+        }
+        String value = data.substring(data.lastIndexOf(':') + 1);
+        if (data.startsWith("PREMIUM:REGION:")) {
+            Region region = regionRepo.findByCode(value).orElseThrow();
+            List<RegionGroup> groups = region.isHasDistricts() ? regionGroupRepo.findByRegionId(region.getId()) : List.of();
+            if (groups.isEmpty()) {
+                promptSecondSearch(chatId, userId, lang, premiumViewService.chooseLayout(lang),
+                        Keyboards.premiumLayoutKeyboard(lang), region, null, null);
+            } else {
+                promptSecondSearch(chatId, userId, lang, premiumViewService.chooseDistrict(lang),
+                        Keyboards.premiumRegionGroupsKeyboard(groups), region, null, null);
+            }
+        } else if (data.startsWith("PREMIUM:GROUP:")) {
+            var group = regionGroupRepo.findByCode(value).orElseThrow();
+            if (!draft.region().getId().equals(group.getRegion().getId())) return;
+            promptSecondSearch(chatId, userId, lang, premiumViewService.chooseLayout(lang),
+                    Keyboards.premiumLayoutKeyboard(lang), draft.region(), group, null);
+        } else if (data.startsWith("PREMIUM:LAYOUT:")) {
+            promptSecondSearch(chatId, userId, lang, premiumViewService.choosePrice(lang),
+                    Keyboards.premiumPriceKeyboard(lang), draft.region(), draft.group(), value);
+        } else if (data.startsWith("PREMIUM:PRICE:")) {
+            var saved = premiumService.saveCompletedSearch(userId, draft.region(), draft.group(),
+                    draft.layout(), Integer.parseInt(value));
+            searchDrafts.remove(userId);
+            if (saved.isEmpty()) {
+                sendPremiumIntro(chatId, userId, lang);
+                return;
+            }
+            searchCache.remove(userId);
+            send(chatId, premiumViewService.searchReady(lang, saved.get()), Keyboards.premiumSearchActionsKeyboard(lang));
+        }
+    }
+
     private void sendPremiumIntro(long chatId, long userId, Language lang) throws TelegramApiException {
         send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang));
         premiumMetricsService.record(userId, PremiumEvent.Type.OPENED);
@@ -2646,6 +2666,7 @@ Plan: search apartments, houses, and other real estate in Czechia in one place. 
     void cleanupExpiredInteractionCaches() {
         searchCache.cleanup();
         filterEditMode.cleanup();
+        searchDrafts.cleanup();
     }
 
     private void sendListingCard(long chatId, long userId, ListingDto l, int index, int total, String pageId) throws TelegramApiException {
