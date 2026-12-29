@@ -38,7 +38,7 @@ public class PremiumViewService {
     public String paymentIntro(Language lang) {
         String offer = switch (lang) {
             case UA -> """
-                    ⭐ PREMIUM — %d ⭐ за 30 днів
+                    ⭐ Premium — %d ⭐ за 30 днів
 
                     💎 Заощаджуйте свій час і гроші
 
@@ -50,7 +50,7 @@ public class PremiumViewService {
                     Оберіть спосіб оплати. При оплаті Stars доступ активується автоматично на 30 днів без автоподовження.
                     """;
             case RU -> """
-                    ⭐ PREMIUM — %d ⭐ за 30 дней
+                    ⭐ Premium — %d ⭐ за 30 дней
 
                     💎 Экономьте своё время и деньги
 
@@ -62,7 +62,7 @@ public class PremiumViewService {
                     При оплате Stars доступ активируется автоматически на 30 дней без автопродления.
                     """;
             case CZ -> """
-                    ⭐ PREMIUM — %d ⭐ na 30 dní
+                    ⭐ Premium — %d ⭐ na 30 dní
 
                     💎 Šetřete svůj čas a peníze
 
@@ -74,7 +74,7 @@ public class PremiumViewService {
                     Při platbě Stars se přístup aktivuje automaticky na 30 dní bez automatického prodloužení.
                     """;
             case EN -> """
-                    ⭐ PREMIUM — %d ⭐ for 30 days
+                    ⭐ Premium — %d ⭐ for 30 days
 
                     💎 Save time and money
 
