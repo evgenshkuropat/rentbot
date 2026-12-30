@@ -74,6 +74,7 @@ class PremiumClickTrackingTest {
                 .containsOnly(42L);
         var sent = ArgumentCaptor.forClass(SendMessage.class);
         verify(client).execute(sent.capture());
+        assertThat(sent.getValue().getParseMode()).isEqualTo("HTML");
         assertThat(sent.getValue().getText()).isEqualTo(new PremiumViewService().paymentIntro(language));
         assertThat(sent.getValue().getReplyMarkup()).isEqualTo(Keyboards.premiumPaymentMethodsKeyboard(language));
     }

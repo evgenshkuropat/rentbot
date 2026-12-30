@@ -38,50 +38,62 @@ public class PremiumViewService {
     public String paymentIntro(Language lang) {
         String offer = switch (lang) {
             case UA -> """
-                    ⭐ Premium — %d ⭐ за 30 днів
+                    💎 <b>Premium — заощаджуйте свій час і гроші</b>
 
-                    💎 Заощаджуйте свій час і гроші
+                    🔎 <b>Два пошуки одночасно</b> — за різними містами, цінами або умовами.
 
-                    ✅ 🔎 Два пошуки одночасно — за різними містами, цінами або умовами.
-                    ⚡ Пріоритетна обробка — нові відповідні оголошення надходитимуть раніше.
-                    🏠 Більше варіантів — до 10 нових оголошень за один цикл пошуку.
-                    🔑 Менше посередників — оголошення від підтверджених власників та з ознаками прямої оренди надсилатимуться першими.
+                    ⚡ <b>Пріоритетна обробка</b> — ваші пошуки перевіряються першими.
+
+                    🏠 <b>Більше варіантів</b> — до 10 нових оголошень за один цикл пошуку.
+
+                    🔑 <b>Менше посередників</b> — оголошення від підтверджених власників та з ознаками прямої оренди надсилаються першими.
+
+                    📅 Термін дії Premium — 30 днів.
 
                     Оберіть зручний спосіб оплати 👇
                     """;
             case RU -> """
-                    ⭐ Premium — %d ⭐ за 30 дней
+                    💎 <b>Premium — экономьте время и деньги</b>
 
-                    💎 Экономьте своё время и деньги
+                    🔎 <b>Два поиска одновременно</b> — по разным городам, ценам или условиям.
 
-                    ✅ 🔎 Два поиска одновременно — по разным городам, ценам или условиям.
-                    ⚡ Приоритетная обработка — новые подходящие объявления будут приходить раньше.
-                    🏠 Больше вариантов — до 10 новых объявлений за один цикл поиска.
-                    🔑 Меньше посредников — объявления от подтверждённых собственников и с признаками прямой аренды отправляются первыми.
+                    ⚡ <b>Приоритетная обработка</b> — бот проверяет ваши поиски в первую очередь.
+
+                    🏠 <b>Больше вариантов</b> — до 10 новых объявлений за один цикл поиска.
+
+                    🔑 <b>Меньше посредников</b> — первыми приходят объявления от подтверждённых собственников и предложения с признаками прямой аренды.
+
+                    📅 Срок действия Premium — 30 дней.
 
                     Выберите удобный способ оплаты 👇
                     """;
             case CZ -> """
-                    ⭐ Premium — %d ⭐ na 30 dní
+                    💎 <b>Premium — šetřete čas i peníze</b>
 
-                    💎 Šetřete svůj čas a peníze
+                    🔎 <b>Dvě hledání současně</b> — s různými městy, cenami nebo podmínkami.
 
-                    ✅ 🔎 Dvě hledání současně — podle různých měst, cen nebo podmínek.
-                    ⚡ Přednostní zpracování — nové odpovídající nabídky dostanete dříve.
-                    🏠 Více možností — až 10 nových nabídek za cyklus.
-                    🔑 Méně prostředníků — nabídky ověřených majitelů a pravděpodobné přímé pronájmy posíláme přednostně.
+                    ⚡ <b>Přednostní zpracování</b> — bot kontroluje vaše hledání přednostně.
+
+                    🏠 <b>Více možností</b> — až 10 nových nabídek při každé kontrole.
+
+                    🔑 <b>Méně zprostředkovatelů</b> — jako první dostanete nabídky od ověřených majitelů a inzeráty, které naznačují přímý pronájem.
+
+                    📅 Premium platí 30 dní.
 
                     Vyberte si způsob platby 👇
                     """;
             case EN -> """
-                    ⭐ Premium — %d ⭐ for 30 days
+                    💎 <b>Premium — save time and money</b>
 
-                    💎 Save time and money
+                    🔎 <b>Two simultaneous searches</b> — choose different cities, budgets or preferences.
 
-                    ✅ 🔎 Two simultaneous searches — different cities, prices or conditions.
-                    ⚡ Priority processing — receive matching new listings earlier.
-                    🏠 More options — up to 10 new listings per search cycle.
-                    🔑 Fewer intermediaries — verified owner listings and likely direct rentals are sent first.
+                    ⚡ <b>Priority processing</b> — the bot checks your searches first.
+
+                    🏠 <b>More options</b> — get up to 10 new listings per search cycle.
+
+                    🔑 <b>Fewer intermediaries</b> — see listings from verified owners and likely direct rentals first.
+
+                    📅 Premium lasts 30 days.
 
                     Choose a payment method 👇
                     """;
@@ -92,7 +104,7 @@ public class PremiumViewService {
             case CZ -> "Klepnutím na „Zaplatit“ souhlasíte s podmínkami /terms.";
             case EN -> "By tapping Pay, you agree to the terms in /terms.";
         };
-        return offer.formatted(STARS).stripTrailing() + "\n\n" + consent;
+        return offer.stripTrailing() + "\n\n" + consent;
     }
 
     public String starsHelp(Language lang) {

@@ -13,14 +13,11 @@ class PremiumViewServiceTest {
     @Test void compactOfferKeepsBenefitsBeforePaymentInstructions() {
         for (var lang : Language.values()) {
             String offer = view.paymentIntro(lang);
-            assertThat(offer).startsWith("⭐ Premium — 350 ⭐")
-                    .contains("💎", "✅", "🔎", "⚡", "🏠", "🔑")
-                    .doesNotContain("FREE / PREMIUM", "%d");
-            assertThat(offer.indexOf("💎")).isLessThan(offer.indexOf("✅"));
-            assertThat(offer.indexOf("✅")).isLessThan(offer.indexOf("⚡"));
-            assertThat(offer.indexOf("⚡")).isLessThan(offer.indexOf("🏠"));
-            assertThat(offer.indexOf("🏠")).isLessThan(offer.indexOf("🔑"));
-            assertThat(offer.indexOf("🔑")).isLessThan(offer.indexOf("/terms"));
+            assertThat(offer).startsWith("💎 <b>Premium — ")
+                    .containsSubsequence("</b>", "\n\n🔎 <b>", "</b>", "\n\n⚡ <b>", "</b>",
+                            "\n\n🏠 <b>", "</b>", "10", "\n\n🔑 <b>", "</b>", "\n\n📅", "30", "👇")
+                    .endsWith("/terms.")
+                    .doesNotContain("⭐", "350", "Kč", "✅", "/paysupport", "%d");
         }
     }
 
@@ -60,7 +57,6 @@ class PremiumViewServiceTest {
             assertThat(button.getText()).contains("350 ⭐");
             assertThat(button.getCallbackData()).isEqualTo("PREMIUM:STARS");
             assertThat(button.getUrl()).isNull();
-            assertThat(view.paymentIntro(lang)).contains("350 ⭐", "30", "🔎", "⚡", "🏠", "10", "🔑", "👇").endsWith("/terms.").doesNotContain("Kč", "/paysupport");
             assertThat(view.terms(lang)).contains("350 Telegram Stars", "@evzen_cz");
         }
     }

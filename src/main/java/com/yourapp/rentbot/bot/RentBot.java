@@ -2480,7 +2480,12 @@ Please verify the information yourself — the bot only shares a useful source.
             send(chatId, PremiumTransfers.pending(lang), null);
             return;
         }
-        send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang, transferMethods(), premiumViewService));
+        telegramClient.execute(SendMessage.builder()
+                .chatId(chatId)
+                .text(premiumViewService.paymentIntro(lang))
+                .parseMode("HTML")
+                .replyMarkup(Keyboards.premiumPaymentMethodsKeyboard(lang, transferMethods(), premiumViewService))
+                .build());
         premiumMetricsService.record(userId, PremiumEvent.Type.OPENED);
     }
 
