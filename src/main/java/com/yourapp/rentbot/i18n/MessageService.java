@@ -63,8 +63,7 @@ public class MessageService {
                 Map.entry("unknown.command", "Користуйся кнопками 🙂\nНатисни /start щоб почати."),
                 Map.entry("access.denied", "⛔ У тебе немає доступу"),
 
-                Map.entry("share.text",
-                        "Поділитися ботом можна за цим посиланням:\nhttps://t.me/share/url?url=https://t.me/zhytloCZ_bot&text=Знайди житло в Чехії 🇨🇿"),
+                Map.entry("share.text", "Оберіть чат, щоб поділитися посиланням на бота."),
                 Map.entry("support.text",
                         """
                         Дякую, що користуєтеся ботом. Ваша підтримка допомагає оплачувати сервер, роботу парсерів і розвиток нових функцій.
@@ -155,8 +154,7 @@ public class MessageService {
                 Map.entry("unknown.command", "Используйте кнопки 🙂\nНажмите /start чтобы начать."),
                 Map.entry("access.denied", "⛔ У вас нет доступа"),
 
-                Map.entry("share.text",
-                        "Поделиться ботом можно по этой ссылке:\nhttps://t.me/share/url?url=https://t.me/zhytloCZ_bot&text=Знайди житло в Чехії 🇨🇿"),
+                Map.entry("share.text", "Выберите чат, чтобы поделиться ссылкой на бота."),
                 Map.entry("support.text",
                         """
                         Спасибо, что пользуетесь ботом. Ваша поддержка помогает оплачивать сервер, работу парсеров и развитие новых функций.
@@ -247,8 +245,7 @@ public class MessageService {
                 Map.entry("unknown.command", "Použij tlačítka 🙂\nStiskni /start pro začátek."),
                 Map.entry("access.denied", "⛔ Nemáš přístup"),
 
-                Map.entry("share.text",
-                        "Sdílet bota můžeš pomocí tohoto odkazu:\nhttps://t.me/share/url?url=https://t.me/zhytloCZ_bot&text=Знайди житло в Чехії 🇨🇿"),
+                Map.entry("share.text", "Vyberte chat, ve kterém chcete sdílet odkaz na bota."),
                 Map.entry("support.text",
                         """
                         Děkujeme, že používáte našeho bota. Vaše podpora pomáhá hradit provoz serveru, práci parserů a vývoj nových funkcí.
@@ -339,8 +336,7 @@ public class MessageService {
                 Map.entry("unknown.command", "Use buttons 🙂\nPress /start to begin."),
                 Map.entry("access.denied", "⛔ Access denied"),
 
-                Map.entry("share.text",
-                        "You can share the bot using this link:\nhttps://t.me/share/url?url=https://t.me/zhytloCZ_bot&text=Знайди житло в Чехії 🇨🇿"),
+                Map.entry("share.text", "Choose a chat to share the bot link."),
                 Map.entry("support.text",
                         """
                         Thank you for using the bot. Your support helps cover server costs, parser operation, and the development of new features.

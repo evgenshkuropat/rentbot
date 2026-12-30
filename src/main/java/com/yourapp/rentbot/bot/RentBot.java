@@ -474,6 +474,10 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                     : premiumViewService.paymentSupport(lang), null);
             return;
         }
+        if (chatId == userId && text.equalsIgnoreCase("/start share")) {
+            premiumMetricsService.record(userId, PremiumEvent.Type.SHARE_LINK_START);
+            text = "/start";
+        }
         if (text.equalsIgnoreCase("/start premium")) {
             showPremium(chatId, userId, flowService.getOrCreate(userId), lang);
             return;
@@ -579,7 +583,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         }
 
         if (text.equals(msg(userId, "menu.share.bot"))) {
-            send(chatId, msg(userId, "share.text"), Keyboards.persistentNavKeyboard(lang));
+            send(chatId, msg(userId, "share.text"), Keyboards.shareBotKeyboard(lang));
             return;
         }
 
@@ -2455,6 +2459,7 @@ Please verify the information yourself — the bot only shares a useful source.
         if (data.startsWith("BANK:METHOD:")) {
             String method = data.substring("BANK:METHOD:".length());
             if (methods.contains(method)) {
+                premiumMetricsService.record(chat, PremiumEvent.Type.valueOf("BANK_" + method));
                 var request = premiumPaymentService.open(chat, method).orElse(null);
                 if (request == null) {
                     send(chat, PremiumTransfers.pending(lang), null);

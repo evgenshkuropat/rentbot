@@ -417,6 +417,44 @@ public class NotificationService {
         };
     }
 
+    public String sentSourceReport(Instant now) {
+        var totals = new LinkedHashMap<String, long[]>();
+        for (String name : List.of("Sreality", "iDNES", "Bezrealitky", "Bazoš", "DigiReality",
+                "RealFree", "Власники бота", "Інші")) totals.put(name, new long[2]);
+        long day = 0, week = 0;
+        for (var row : sentLogRepo.confirmedByLink(now.minus(1, ChronoUnit.DAYS), now.minus(7, ChronoUnit.DAYS), now)) {
+            var pair = totals.get(deliverySource(row.link()));
+            pair[0] += row.day();
+            pair[1] += row.week();
+            day += row.day();
+            week += row.week();
+        }
+        var result = new StringBuilder("📩 Успішні надсилання за посиланням · 24 год / 7 днів");
+        totals.forEach((name, pair) -> result.append("\n").append(name).append(" — ")
+                .append(pair[0]).append(" / ").append(pair[1]));
+        return result.append("\nУсього — ").append(day).append(" / ").append(week).toString();
+    }
+
+    private static String deliverySource(String link) {
+        if (link.startsWith("owner:")) return "Власники бота";
+        String host;
+        try {
+            host = java.net.URI.create(link).getHost();
+        } catch (IllegalArgumentException malformed) {
+            return "Інші";
+        }
+        if (host == null) return "Інші";
+        return switch (host.toLowerCase(Locale.ROOT)) {
+            case "sreality.cz", "www.sreality.cz" -> "Sreality";
+            case "reality.idnes.cz", "idnes.cz", "www.idnes.cz" -> "iDNES";
+            case "bezrealitky.cz", "www.bezrealitky.cz" -> "Bezrealitky";
+            case "reality.bazos.cz", "bazos.cz", "www.bazos.cz" -> "Bazoš";
+            case "digireality.cz", "www.digireality.cz" -> "DigiReality";
+            case "realfree.cz", "www.realfree.cz" -> "RealFree";
+            default -> "Інші";
+        };
+    }
+
     public long countSentSince(java.time.Instant cutoff) {
         return sentLogRepo.countBySentAtAfterAndPendingUntilIsNull(cutoff);
     }

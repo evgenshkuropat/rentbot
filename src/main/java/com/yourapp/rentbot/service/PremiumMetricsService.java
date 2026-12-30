@@ -54,14 +54,35 @@ public class PremiumMetricsService {
         }
     }
 
-    public String starsReport(Instant cutoff, StarInvoiceRepo.PaidTotals paid) {
-        var stages = List.of(STARS_CLICKED, STARS_INVOICE_SENT, STARS_INVOICE_FAILED,
-                STARS_CHECKOUT_OK, STARS_CHECKOUT_REJECTED, STARS_REVIEW);
+    public String engagementReport(Instant cutoff) {
+        var types = List.of(CONTEXTUAL_OFFER_SHOWN, CONTEXTUAL_OFFER_CLICKED,
+                BANK_RAIFFEISEN, BANK_CESKA_SPORITELNA, BANK_PRIVATBANK, BANK_PAYPAL, BANK_REVOLUT, SHARE_LINK_START);
+        var counts = eventCounts(cutoff, types);
+        return """
+                💎 За 30 днів · події (унікальні користувачі)
+                Контекстні пропозиції — надіслано %s · натиснули %s
+                Вибір способу переказу · натискання без підтвердження оплати
+                Raiffeisenbank — %s · Česká spořitelna — %s
+                PrivatBank — %s · PayPal — %s · Revolut — %s
+                📤 Запуски за посиланням «Поділитися» — %s"""
+                .formatted(counts.get(CONTEXTUAL_OFFER_SHOWN), counts.get(CONTEXTUAL_OFFER_CLICKED),
+                        counts.get(BANK_RAIFFEISEN), counts.get(BANK_CESKA_SPORITELNA), counts.get(BANK_PRIVATBANK),
+                        counts.get(BANK_PAYPAL), counts.get(BANK_REVOLUT), counts.get(SHARE_LINK_START));
+    }
+
+    private EnumMap<PremiumEvent.Type, String> eventCounts(Instant cutoff, List<PremiumEvent.Type> stages) {
         var counts = new EnumMap<PremiumEvent.Type, String>(PremiumEvent.Type.class);
         stages.forEach(type -> counts.put(type, "0 (0)"));
         for (var row : events.countsSince(cutoff, stages)) {
             counts.put(row.type(), row.events() + " (" + row.users() + ")");
         }
+        return counts;
+    }
+
+    public String starsReport(Instant cutoff, StarInvoiceRepo.PaidTotals paid) {
+        var stages = List.of(STARS_CLICKED, STARS_INVOICE_SENT, STARS_INVOICE_FAILED,
+                STARS_CHECKOUT_OK, STARS_CHECKOUT_REJECTED, STARS_REVIEW);
+        var counts = eventCounts(cutoff, stages);
         return """
                 ⭐ Stars за 30 днів · події (унікальні користувачі)
                 Натиснули оплату — %s

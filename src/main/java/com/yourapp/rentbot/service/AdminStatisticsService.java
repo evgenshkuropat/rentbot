@@ -232,7 +232,8 @@ public class AdminStatisticsService {
 
     public String diagnostics(Instant premiumCutoff) {
         String starsReport = premiumMetricsService.starsReport(premiumCutoff, starPayments.paidSince(premiumCutoff));
-        return String.join("\n\n", starsReport, premiumMetricsService.diagnostics(),
+        return String.join("\n\n", starsReport, premiumMetricsService.engagementReport(premiumCutoff),
+                notificationService.sentSourceReport(Instant.now()), premiumMetricsService.diagnostics(),
                 deliveryOutcomeStats(), searchStopFeedbackService.adminStats());
     }
 

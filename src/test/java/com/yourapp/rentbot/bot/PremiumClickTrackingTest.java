@@ -22,7 +22,13 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
+@org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest(showSql = false, properties = {
+        "spring.config.name=repost-test", "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect"
+})
 class PremiumClickTrackingTest {
+    @org.springframework.beans.factory.annotation.Autowired PremiumEventRepo events;
+
     @Test void actualOfferButtonsPersistClickAndOpeningThroughPublicConsumerInEveryLanguage() throws Exception {
         for (var language : Language.values()) {
             check(language, Keyboards.premiumContextualOfferKeyboard(language),
@@ -43,7 +49,7 @@ class PremiumClickTrackingTest {
                 .map(b -> b.getCallbackData()).filter(expectedData::equals).findFirst().orElseThrow();
         var client = mock(TelegramClient.class);
         var users = mock(UserFilterRepo.class);
-        var events = mock(PremiumEventRepo.class);
+        events.deleteAll();
         var metrics = new PremiumMetricsService(events, users, mock(PremiumSearchRepo.class));
         var user = new UserFilter(); user.setTelegramUserId(42L); user.setLanguage(language);
         when(users.findFullById(42L)).thenReturn(Optional.of(user));
@@ -66,12 +72,12 @@ class PremiumClickTrackingTest {
         var update = new Update(); update.setCallbackQuery(callback);
         bot.consume(update);
 
-        var saved = ArgumentCaptor.forClass(PremiumEvent.class);
-        verify(events, times(2)).saveAndFlush(saved.capture());
-        assertThat(saved.getAllValues().stream().map(event -> ReflectionTestUtils.getField(event, "type")))
-                .containsExactlyInAnyOrder(clickType, PremiumEvent.Type.OPENED);
-        assertThat(saved.getAllValues().stream().map(event -> ReflectionTestUtils.getField(event, "telegramUserId")))
-                .containsOnly(42L);
+        assertThat(events.count()).isEqualTo(2);
+        assertThat(events.existsByTelegramUserIdAndType(42L, clickType)).isTrue();
+        assertThat(events.existsByTelegramUserIdAndType(42L, PremiumEvent.Type.OPENED)).isTrue();
+        if (clickType == PremiumEvent.Type.CONTEXTUAL_OFFER_CLICKED) {
+            assertThat(metrics.engagementReport(java.time.Instant.EPOCH)).contains("натиснули 1 (1)");
+        }
         var sent = ArgumentCaptor.forClass(SendMessage.class);
         verify(client).execute(sent.capture());
         assertThat(sent.getValue().getParseMode()).isEqualTo("HTML");

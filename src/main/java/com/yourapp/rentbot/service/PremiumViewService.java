@@ -155,19 +155,19 @@ public class PremiumViewService {
 
     public String contextualOfferAfterFavorites(Language lang) {
         return switch (lang) {
-            case RU -> "⭐ У вас уже несколько сохранённых вариантов. Хотите искать сразу по двум настройкам — например, в другом районе или с другим бюджетом?\n\n💎 Premium даёт второй независимый поиск, приоритетную обработку и до 10 новых уведомлений за цикл.";
-            case CZ -> "⭐ Už máte několik uložených nabídek. Chcete hledat podle dvou nastavení najednou — například v jiné lokalitě nebo s jiným rozpočtem?\n\n💎 Premium nabízí druhé nezávislé hledání, prioritní zpracování a až 10 nových upozornění za cyklus.";
-            case EN -> "⭐ You already have several saved listings. Want to search with two settings at once—for another area or budget?\n\n💎 Premium includes a second independent search, priority processing, and up to 10 new alerts per cycle.";
-            default -> "⭐ У вас уже є кілька збережених варіантів. Хочете шукати одразу за двома налаштуваннями — наприклад, в іншому районі або з іншим бюджетом?\n\n💎 Premium дає другий незалежний пошук, пріоритетну обробку та до 10 нових сповіщень за цикл.";
+            case RU -> "⭐ Сравниваете квартиры в разных районах?\n\nС Premium можно оставить текущий поиск и добавить второй со своим бюджетом. Уведомления будут приходить по обоим.";
+            case CZ -> "⭐ Porovnáváte byty v různých čtvrtích?\n\nS Premium si ponecháte stávající hledání a přidáte druhé s vlastním rozpočtem. Upozornění dostanete z obou.";
+            case EN -> "⭐ Comparing flats in different areas?\n\nWith Premium, keep your current search and add a second one with its own budget. Get alerts for both.";
+            case UA -> "⭐ Порівнюєте квартири в різних районах?\n\nЗ Premium можна зберегти поточний пошук і додати другий з окремим бюджетом. Сповіщення надходитимуть за обома пошуками.";
         };
     }
 
     public String contextualOfferAfterFreeLimit(Language lang) {
         return switch (lang) {
-            case RU -> "⭐ В этом цикле нашлось больше подходящих вариантов. В бесплатной версии отправляется до 5 новых объявлений за цикл.\n\n💎 Premium даёт до 10 уведомлений, приоритетную обработку и варианты с признаками владельца в первую очередь.";
-            case CZ -> "⭐ V tomto cyklu se našlo více vhodných nabídek. Ve verzi zdarma posílám až 5 nových inzerátů za jeden cyklus.\n\n💎 Premium nabízí až 10 upozornění, prioritní zpracování a nabídky se znaky přímého majitele jako první.";
-            case EN -> "⭐ This cycle found more suitable listings. The free version sends up to 5 new listings per cycle.\n\n💎 Premium includes up to 10 alerts, priority processing, and listings with owner signals first.";
-            default -> "⭐ У цьому циклі знайшлося більше відповідних варіантів. У безкоштовній версії надсилається до 5 нових оголошень за цикл.\n\n💎 Premium дає до 10 сповіщень, пріоритетну обробку та варіанти з ознаками власника насамперед.";
+            case RU -> "🏠 В эту проверку вы достигли лимита уведомлений.\n\nБесплатно — до 5 новых объявлений за проверку.\n💎 Premium — до 10 и два независимых поиска.";
+            case CZ -> "🏠 Při této kontrole jste dosáhli limitu upozornění.\n\nZdarma — až 5 nových nabídek při každé kontrole.\n💎 Premium — až 10 nabídek a dvě nezávislá hledání.";
+            case EN -> "🏠 You reached the alert limit for this check.\n\nFree — up to 5 new listings per check.\n💎 Premium — up to 10 listings and two independent searches.";
+            case UA -> "🏠 Під час цієї перевірки ви досягли ліміту сповіщень.\n\nБезкоштовно — до 5 нових оголошень за перевірку.\n💎 Premium — до 10 і два незалежні пошуки.";
         };
     }
 

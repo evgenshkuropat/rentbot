@@ -65,6 +65,14 @@ class WelcomeNavigationTest {
         ReflectionTestUtils.setField(bot, "ownerListingFormHandler", mock(OwnerListingFormHandler.class));
     }
 
+    @Test void sharedLinkOpensNormalOnboardingAndTracksStart() throws Exception {
+        var metrics = mock(com.yourapp.rentbot.service.PremiumMetricsService.class);
+        ReflectionTestUtils.setField(bot, "premiumMetricsService", metrics);
+        sendText("/start share");
+        verify(metrics).record(USER_ID, com.yourapp.rentbot.domain.PremiumEvent.Type.SHARE_LINK_START);
+        verify(client).execute(any(SendPhoto.class));
+    }
+
     @Test
     void firstStartAttachesLanguageChoiceToPhotoWithoutSendingAMenu() throws Exception {
         start();

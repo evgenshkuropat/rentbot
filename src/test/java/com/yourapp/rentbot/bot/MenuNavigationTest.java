@@ -57,7 +57,10 @@ class MenuNavigationTest {
         verify(client, times(Language.values().length)).execute(sent.capture());
         assertThat(sent.getAllValues()).allSatisfy(message -> {
             var keyboard = (InlineKeyboardMarkup) message.getReplyMarkup();
-            assertThat(keyboard.getKeyboard().stream().flatMap(row -> row.stream()).map(button -> button.getCallbackData()))
+            var link = keyboard.getKeyboard().getLast().getFirst().getUrl();
+            assertThat(java.net.URLDecoder.decode(link, java.nio.charset.StandardCharsets.UTF_8))
+                    .startsWith("https://t.me/share/url?url=https://t.me/zhytloCZ_bot?start=share&text=");
+            assertThat(keyboard.getKeyboard().stream().flatMap(row -> row.stream()).map(button -> button.getCallbackData()).filter(java.util.Objects::nonNull))
                     .containsExactly("MENU:ADD_LISTING", "MENU:PREMIUM", "MENU:SERVICES", "MENU:LANGUAGE", "MENU:SUPPORT");
         });
         verifyNoInteractions(form);

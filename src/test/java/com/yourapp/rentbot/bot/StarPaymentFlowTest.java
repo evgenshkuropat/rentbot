@@ -136,6 +136,7 @@ class StarPaymentFlowTest {
         when(payments.open(42L, "CESKA_SPORITELNA")).thenReturn(Optional.of(request));
         when(payments.submit(42L, 81L)).thenReturn(Optional.of(request));
         bot.consume(click("BANK:METHOD:CESKA_SPORITELNA"));
+        verify(metrics).record(42L, PremiumEvent.Type.BANK_CESKA_SPORITELNA);
         verify(client).execute(any(SendMessage.class));
         bot.consume(click("BANK:PAID:81"));
         var messages = ArgumentCaptor.forClass(SendMessage.class);

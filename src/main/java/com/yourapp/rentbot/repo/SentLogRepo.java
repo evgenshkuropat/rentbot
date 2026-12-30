@@ -11,6 +11,16 @@ import java.util.Collection;
 import java.util.List;
 
 public interface SentLogRepo extends JpaRepository<SentLog, Long> {
+    record SentCounts(String link, long day, long week) {}
+
+    @Query("""
+            select s.listingKey, sum(case when s.sentAt >= :day then 1L else 0L end), count(s)
+            from SentLog s where s.pendingUntil is null and s.sentAt >= :week and s.sentAt < :endTime
+            group by s.listingKey
+            """)
+    List<SentCounts> confirmedByLink(@Param("day") Instant day, @Param("week") Instant week,
+                                     @Param("endTime") Instant endTime);
+
     record DeliveryHistory(Long telegramUserId, String listingKey, String flatFingerprint, Instant sentAt) {}
 
     @Query("""

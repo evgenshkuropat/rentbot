@@ -299,7 +299,8 @@ public class Keyboards {
                     case CZ -> "💙 Podpořit bota";
                     case EN -> "💙 Support the bot";
                     default -> "💙 Підтримати бота";
-                }, "MENU:SUPPORT"))
+                }, "MENU:SUPPORT")),
+                new InlineKeyboardRow(shareBotButton(lang))
         )).build();
     }
 
@@ -712,17 +713,31 @@ public class Keyboards {
         }, action);
     }
 
-    public static InlineKeyboardMarkup milestone1500Keyboard(Language lang) {
-        InlineKeyboardRow row1 = new InlineKeyboardRow();
-        row1.add(InlineKeyboardButton.builder()
+    private static InlineKeyboardButton shareBotButton(Language lang) {
+        String text = switch (lang) {
+            case RU -> "Ищете жильё в Чехии? Выберите город и бюджет, и бот пришлёт новые объявления.";
+            case CZ -> "Hledáte bydlení v Česku? Zvolte město a rozpočet a bot vám pošle nové nabídky.";
+            case EN -> "Looking for a rental in Czechia? Choose a city and budget to get new listings.";
+            case UA -> "Шукаєте житло в Чехії? Оберіть місто й бюджет, і бот надсилатиме нові оголошення.";
+        };
+        return InlineKeyboardButton.builder()
                 .text(switch (lang) {
                     case RU -> "📤 Поделиться ботом";
-                    case CZ -> "📤 Sdílet bot";
+                    case CZ -> "📤 Sdílet bota";
                     case EN -> "📤 Share bot";
-                    default -> "📤 Поширити бота";
+                    case UA -> "📤 Поділитися ботом";
                 })
-                .url("https://t.me/share/url?url=https%3A%2F%2Ft.me%2FzhytloCZ_bot")
-                .build());
+                .url("https://t.me/share/url?url=https%3A%2F%2Ft.me%2FzhytloCZ_bot%3Fstart%3Dshare&text="
+                        + java.net.URLEncoder.encode(text, java.nio.charset.StandardCharsets.UTF_8))
+                .build();
+    }
+
+    public static InlineKeyboardMarkup shareBotKeyboard(Language lang) {
+        return InlineKeyboardMarkup.builder().keyboard(List.of(new InlineKeyboardRow(shareBotButton(lang)))).build();
+    }
+
+    public static InlineKeyboardMarkup milestone1500Keyboard(Language lang) {
+        InlineKeyboardRow row1 = new InlineKeyboardRow(shareBotButton(lang));
 
         InlineKeyboardRow row2 = new InlineKeyboardRow();
         row2.add(button(switch (lang) {
@@ -1007,10 +1022,10 @@ public class Keyboards {
 
     public static InlineKeyboardMarkup premiumContextualOfferKeyboard(Language lang) {
         String text = switch (lang) {
-            case RU -> "💎 Узнать о Premium";
-            case CZ -> "💎 Zjistit více o Premium";
-            case EN -> "💎 Explore Premium";
-            default -> "💎 Дізнатися про Premium";
+            case RU -> "💎 Сравнить условия и цены";
+            case CZ -> "💎 Porovnat výhody a ceny";
+            case EN -> "💎 Compare benefits and prices";
+            default -> "💎 Порівняти умови й ціни";
         };
         return InlineKeyboardMarkup.builder().keyboard(List.of(new InlineKeyboardRow(
                 button(text, "PREMIUM:CONTEXTUAL_OFFER")
