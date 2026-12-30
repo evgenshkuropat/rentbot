@@ -44,7 +44,7 @@ class PremiumViewServiceTest {
             assertThat(buttons.stream().flatMap(java.util.Collection::stream).map(b -> b.getCallbackData()))
                     .containsExactly("PREMIUM:STARS", "BANK:METHOD:RAIFFEISEN", "BANK:METHOD:CESKA_SPORITELNA",
                             "BANK:METHOD:PRIVATBANK", "BANK:METHOD:PAYPAL", "BANK:METHOD:REVOLUT",
-                            "PREMIUM:STARS_HELP", "PREMIUM:TERMS", "PREMIUM:SUPPORT");
+                            "PREMIUM:STARS_HELP", "PREMIUM:SUPPORT");
         }
     }
 
@@ -53,14 +53,14 @@ class PremiumViewServiceTest {
             var buttons = Keyboards.premiumPaymentMethodsKeyboard(lang).getKeyboard();
             assertThat(buttons).hasSize(3);
             assertThat(buttons.stream().flatMap(java.util.Collection::stream).map(b -> b.getCallbackData()))
-                    .containsExactly("PREMIUM:STARS", "PREMIUM:STARS_HELP", "PREMIUM:TERMS", "PREMIUM:SUPPORT");
+                    .containsExactly("PREMIUM:STARS", "PREMIUM:STARS_HELP", "PREMIUM:SUPPORT");
             assertThat(view.starsHelp(lang)).contains("Google Play", "App Store", "@PremiumBot");
             assertThat(buttons.getFirst()).hasSize(1);
             var button = buttons.getFirst().getFirst();
             assertThat(button.getText()).contains("350 ⭐");
             assertThat(button.getCallbackData()).isEqualTo("PREMIUM:STARS");
             assertThat(button.getUrl()).isNull();
-            assertThat(view.paymentIntro(lang)).contains("350 ⭐", "30", "🔎", "⚡", "🏠", "10", "🔑", "/terms", "/paysupport").doesNotContain("Kč");
+            assertThat(view.paymentIntro(lang)).contains("350 ⭐", "30", "🔎", "⚡", "🏠", "10", "🔑", "👇").endsWith("/terms.").doesNotContain("Kč", "/paysupport");
             assertThat(view.terms(lang)).contains("350 Telegram Stars", "@evzen_cz");
         }
     }

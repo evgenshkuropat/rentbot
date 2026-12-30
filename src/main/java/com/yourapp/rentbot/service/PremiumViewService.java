@@ -47,7 +47,7 @@ public class PremiumViewService {
                     🏠 Більше варіантів — до 10 нових оголошень за один цикл пошуку.
                     🔑 Менше посередників — оголошення від підтверджених власників та з ознаками прямої оренди надсилатимуться першими.
 
-                    Оберіть спосіб оплати. При оплаті Stars доступ активується автоматично на 30 днів без автоподовження.
+                    Оберіть зручний спосіб оплати 👇
                     """;
             case RU -> """
                     ⭐ Premium — %d ⭐ за 30 дней
@@ -59,7 +59,7 @@ public class PremiumViewService {
                     🏠 Больше вариантов — до 10 новых объявлений за один цикл поиска.
                     🔑 Меньше посредников — объявления от подтверждённых собственников и с признаками прямой аренды отправляются первыми.
 
-                    При оплате Stars доступ активируется автоматически на 30 дней без автопродления.
+                    Выберите удобный способ оплаты 👇
                     """;
             case CZ -> """
                     ⭐ Premium — %d ⭐ na 30 dní
@@ -71,7 +71,7 @@ public class PremiumViewService {
                     🏠 Více možností — až 10 nových nabídek za cyklus.
                     🔑 Méně prostředníků — nabídky ověřených majitelů a pravděpodobné přímé pronájmy posíláme přednostně.
 
-                    Při platbě Stars se přístup aktivuje automaticky na 30 dní bez automatického prodloužení.
+                    Vyberte si způsob platby 👇
                     """;
             case EN -> """
                     ⭐ Premium — %d ⭐ for 30 days
@@ -83,7 +83,7 @@ public class PremiumViewService {
                     🏠 More options — up to 10 new listings per search cycle.
                     🔑 Fewer intermediaries — verified owner listings and likely direct rentals are sent first.
 
-                    Stars payments activate access automatically for 30 days without auto-renewal.
+                    Choose a payment method 👇
                     """;
         };
         String consent = switch (lang) {
@@ -92,7 +92,7 @@ public class PremiumViewService {
             case CZ -> "Klepnutím na „Zaplatit“ souhlasíte s podmínkami /terms.";
             case EN -> "By tapping Pay, you agree to the terms in /terms.";
         };
-        return offer.formatted(STARS).stripTrailing() + "\n\n" + consent + "\n/paysupport";
+        return offer.formatted(STARS).stripTrailing() + "\n\n" + consent;
     }
 
     public String starsHelp(Language lang) {

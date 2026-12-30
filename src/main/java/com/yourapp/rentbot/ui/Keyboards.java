@@ -470,12 +470,6 @@ public class Keyboards {
             case CZ -> "⭐ Jak koupit hvězdy?";
             case EN -> "⭐ How to buy Stars";
         };
-        String terms = switch (lang) {
-            case UA -> "📄 Умови";
-            case RU -> "📄 Условия";
-            case CZ -> "📄 Podmínky";
-            case EN -> "📄 Terms";
-        };
         String support = switch (lang) {
             case UA -> "💬 Допомога з оплатою";
             case RU -> "💬 Помощь с оплатой";
@@ -488,7 +482,7 @@ public class Keyboards {
             rows.add(new InlineKeyboardRow(button(view.paymentMethodTitle(method) + " · 99 Kč", "BANK:METHOD:" + method)));
         }
         rows.add(new InlineKeyboardRow(button(stars, "PREMIUM:STARS_HELP")));
-        rows.add(new InlineKeyboardRow(button(terms, "PREMIUM:TERMS"), button(support, "PREMIUM:SUPPORT")));
+        rows.add(new InlineKeyboardRow(button(support, "PREMIUM:SUPPORT")));
         return InlineKeyboardMarkup.builder().keyboard(rows).build();
     }
 
