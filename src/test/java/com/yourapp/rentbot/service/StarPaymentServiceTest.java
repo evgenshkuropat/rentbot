@@ -48,7 +48,7 @@ class StarPaymentServiceTest {
         query.setCurrency("XTR");
         query.setTotalAmount(350);
         query.setInvoicePayload("order");
-        when(users.existsById(42L)).thenReturn(true);
+        when(users.canCheckoutStars(eq(42L), any(), any())).thenReturn(true);
         assertThat(service.accepts(query)).isFalse();
         when(invoices.findById("order")).thenReturn(Optional.of(order));
         assertThat(service.accepts(query)).isTrue();
@@ -59,7 +59,7 @@ class StarPaymentServiceTest {
         assertThat(service.accepts(query)).isFalse();
         query.setCurrency("XTR");
         query.setFrom(new User(43L, "Other", false));
-        when(users.existsById(43L)).thenReturn(true);
+
         assertThat(service.accepts(query)).isFalse();
         query.setFrom(new User(42L, "Test", false));
         order.paid("charge", Instant.now());

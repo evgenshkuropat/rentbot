@@ -20,10 +20,11 @@ public class PremiumPaymentService {
 
     @Transactional
     public Optional<PremiumPaymentRequest> open(long userId, String method) {
-        users.lockForPayment(userId).orElseThrow();
+        var user = users.lockForPayment(userId).orElseThrow();
         if (pending(userId)) return Optional.empty();
         var current = repo.findFirstByTelegramUserIdOrderByIdDesc(userId)
-                .filter(row -> row.getStatus() == PremiumPaymentRequest.Status.OPEN);
+                .filter(row -> row.getStatus() == PremiumPaymentRequest.Status.OPEN)
+                .filter(row -> user.getPremiumActivatedAt() == null || row.getCreatedAt().isAfter(user.getPremiumActivatedAt()));
         if (current.isPresent() && method.equals(current.get().getPaymentMethod())) return current;
         var request = new PremiumPaymentRequest();
         request.setTelegramUserId(userId);
@@ -34,10 +35,11 @@ public class PremiumPaymentService {
 
     @Transactional
     public Optional<PremiumPaymentRequest> submit(long userId, long id) {
-        users.lockForPayment(userId).orElseThrow();
+        var user = users.lockForPayment(userId).orElseThrow();
         if (pending(userId)) return Optional.empty();
         var current = repo.findFirstByTelegramUserIdOrderByIdDesc(userId)
-                .filter(row -> row.getStatus() == PremiumPaymentRequest.Status.OPEN);
+                .filter(row -> row.getStatus() == PremiumPaymentRequest.Status.OPEN)
+                .filter(row -> user.getPremiumActivatedAt() == null || row.getCreatedAt().isAfter(user.getPremiumActivatedAt()));
         if (current.isEmpty() || current.get().getId() != id) return Optional.empty();
         var request = current.get();
         request.setStatus(PremiumPaymentRequest.Status.PENDING);
@@ -62,6 +64,6 @@ public class PremiumPaymentService {
         return repo.findByStatusOrderByCreatedAtAsc(PremiumPaymentRequest.Status.PENDING);
     }
     public List<PremiumPaymentRequest> recentRequests() {
-        return repo.findTop20ByOrderByIdDesc().stream().filter(r -> r.getStatus() != PremiumPaymentRequest.Status.OPEN).toList();
+        return repo.findTop20ByStatusNotOrderByIdDesc(PremiumPaymentRequest.Status.OPEN);
     }
 }

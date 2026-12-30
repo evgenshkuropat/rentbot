@@ -47,6 +47,16 @@ public interface UserFilterRepo extends JpaRepository<UserFilter, Long> {
     @Query("select u from UserFilter u where u.telegramUserId = :id")
     Optional<UserFilter> lockForPayment(@Param("id") Long id);
 
+    @Query("""
+        select count(u) > 0 from UserFilter u
+        where u.telegramUserId = :id
+          and (u.premiumActivatedAt is null or u.premiumActivatedAt < :created)
+          and not exists (select p.id from PremiumPaymentRequest p
+                          where p.telegramUserId = :id and p.status = :pending)
+        """)
+    boolean canCheckoutStars(@Param("id") Long id, @Param("created") Instant created,
+                             @Param("pending") com.yourapp.rentbot.domain.PremiumPaymentRequest.Status pending);
+
     interface UserStats {
         long getUsers();
         long getActive();

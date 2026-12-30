@@ -95,6 +95,35 @@ class StarPaymentFlowTest {
         return update;
     }
 
+    @Test void adminGetsSavedDecisionEvenWhenBuyerCannotReceiveMessages() throws Exception {
+        var payments = mock(PremiumPaymentService.class);
+        ReflectionTestUtils.setField(bot, "premiumPaymentService", payments);
+        ReflectionTestUtils.setField(bot, "adminId", 42L);
+        when(payments.approve(81L)).thenReturn(Optional.of(88L));
+        when(client.execute(any(SendMessage.class))).thenThrow(
+                new org.telegram.telegrambots.meta.exceptions.TelegramApiException("blocked")).thenReturn(message);
+        bot.consume(click("PREMIUM:PAYMENT_APPROVE:81"));
+        var replies = ArgumentCaptor.forClass(SendMessage.class);
+        verify(client, times(2)).execute(replies.capture());
+        assertThat(replies.getValue().getChatId()).isEqualTo("42");
+        assertThat(replies.getValue().getText()).contains("VS 81", "88", "30", "⚠");
+        verify(payments).approve(81L);
+    }
+
+    @Test void pendingReviewHidesCheckoutAndDoesNotCountAnotherOpening() throws Exception {
+        var payments = mock(PremiumPaymentService.class);
+        when(payments.pending(42L)).thenReturn(true);
+        ReflectionTestUtils.setField(bot, "premiumPaymentService", payments);
+        for (String action : List.of("PREMIUM:REQUEST", "PREMIUM:PAY", "PREMIUM:STARS")) bot.consume(click(action));
+        var replies = ArgumentCaptor.forClass(SendMessage.class);
+        verify(client, times(3)).execute(replies.capture());
+        for (var reply : replies.getAllValues()) {
+            assertThat(reply.getText()).isEqualTo(PremiumTransfers.pending(Language.RU));
+            assertThat(reply.getReplyMarkup()).isNull();
+        }
+        verifyNoInteractions(stars, metrics);
+    }
+
     @Test void bankSelectionShowsReferenceAndOnlySubmissionNotifiesAdmin() throws Exception {
         var payments = mock(PremiumPaymentService.class);
         ReflectionTestUtils.setField(bot, "premiumPaymentService", payments);

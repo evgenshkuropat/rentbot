@@ -13,5 +13,5 @@ public interface PremiumPaymentRequestRepo extends JpaRepository<PremiumPaymentR
     Optional<PremiumPaymentRequest> findFirstByTelegramUserIdOrderByIdDesc(Long userId);
     Optional<PremiumPaymentRequest> findFirstByTelegramUserIdAndStatusOrderByIdDesc(Long userId, PremiumPaymentRequest.Status status);
     List<PremiumPaymentRequest> findByStatusOrderByCreatedAtAsc(PremiumPaymentRequest.Status status);
-    List<PremiumPaymentRequest> findTop20ByOrderByIdDesc();
+    List<PremiumPaymentRequest> findTop20ByStatusNotOrderByIdDesc(PremiumPaymentRequest.Status excluded);
 }

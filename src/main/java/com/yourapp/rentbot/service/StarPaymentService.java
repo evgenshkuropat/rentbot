@@ -50,7 +50,9 @@ public class StarPaymentService {
                 .filter(row -> matches(row, userId, query.getCurrency(), query.getTotalAmount()))
                 .filter(row -> row.getPaidAt() == null && row.getStars() == PremiumViewService.STARS)
                 .filter(row -> row.getCreatedAt().plus(Duration.ofHours(24)).isAfter(Instant.now()))
-                .isPresent() && users.existsById(userId);
+                .filter(row -> users.canCheckoutStars(userId, row.getCreatedAt(),
+                        com.yourapp.rentbot.domain.PremiumPaymentRequest.Status.PENDING))
+                .isPresent();
     }
 
     // Honor the price captured at checkout even if the notification arrives after a price change.

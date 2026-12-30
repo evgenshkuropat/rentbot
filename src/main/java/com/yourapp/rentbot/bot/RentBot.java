@@ -940,9 +940,14 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             return;
         }
 
+        if (data.startsWith("PREMIUM:PAYMENT_") && (chatId != adminId || userId != adminId)) return;
         if (data.startsWith("BANK:") || data.equals("PREMIUM:PAY")) {
             if (chatId != userId) return;
 
+            if (data.equals("PREMIUM:PAY") && premiumPaymentService.pending(userId)) {
+                send(chatId, PremiumTransfers.pending(getUserLanguage(userId)), null);
+                return;
+            }
             handlePaymentChoice(chatId, data, getUserLanguage(userId));
 
             if (data.equals("PREMIUM:PAY")) {
@@ -1050,9 +1055,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
             var approvedUserId = premiumPaymentService.approve(requestId);
             if (approvedUserId.isEmpty()) { send(chatId, "ℹ️ Ця заявка вже оброблена або не знайдена.", Keyboards.persistentNavKeyboard(lang)); return; }
             premiumMetricsService.record(approvedUserId.get(), PremiumEvent.Type.APPROVED);
-            Language targetLang = getUserLanguage(approvedUserId.get());
-            send(approvedUserId.get(), premiumViewService.activated(targetLang), Keyboards.premiumActiveKeyboard(targetLang));
-            send(chatId, "✅ Premium активовано на 30 днів для " + approvedUserId.get(), Keyboards.persistentNavKeyboard(lang));
+            reportPaymentDecision(chatId, requestId, approvedUserId.get(), true, lang);
             return;
         }
 
@@ -1066,9 +1069,7 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
                 return;
             }
             premiumMetricsService.record(rejectedUserId.get(), PremiumEvent.Type.REJECTED);
-            Language targetLang = getUserLanguage(rejectedUserId.get());
-            send(rejectedUserId.get(), premiumViewService.rejected(targetLang), Keyboards.persistentNavKeyboard(targetLang));
-            send(chatId, "❌ Заявку відхилено.", Keyboards.persistentNavKeyboard(lang));
+            reportPaymentDecision(chatId, requestId, rejectedUserId.get(), false, lang);
             return;
         }
 
@@ -1935,6 +1936,21 @@ public class RentBot implements SpringLongPollingBot, LongPollingSingleThreadUpd
         return text.toString();
     }
 
+    private void reportPaymentDecision(long chatId, long requestId, long recipient, boolean approved,
+                                       Language lang) throws TelegramApiException {
+        String result = "VS " + requestId + " · " + recipient
+                + (approved ? " · ✅ Додано 30 днів Premium" : " · ❌ Заявку відхилено");
+        try {
+            Language target = getUserLanguage(recipient);
+            if (approved) send(recipient, premiumViewService.activated(target), Keyboards.premiumActiveKeyboard(target));
+            else send(recipient, premiumViewService.rejected(target), Keyboards.persistentNavKeyboard(target));
+        } catch (TelegramApiException | RuntimeException e) {
+            log.warn("Payment decision saved, notification unconfirmed request={} error={}", requestId, e.getClass().getSimpleName());
+            result += "\n⚠️ Не вдалося підтвердити надсилання повідомлення користувачу.";
+        }
+        send(chatId, result, Keyboards.persistentNavKeyboard(lang));
+    }
+
     private String premiumPaymentRequestText(PremiumPaymentRequest request) {
         return "💎 Заявка на Premium #" + request.getId()
                 + "\nКористувач: " + request.getTelegramUserId()
@@ -2460,6 +2476,10 @@ Please verify the information yourself — the bot only shares a useful source.
     }
 
     private void sendPremiumIntro(long chatId, long userId, Language lang) throws TelegramApiException {
+        if (premiumPaymentService != null && premiumPaymentService.pending(userId)) {
+            send(chatId, PremiumTransfers.pending(lang), null);
+            return;
+        }
         send(chatId, premiumViewService.paymentIntro(lang), Keyboards.premiumPaymentMethodsKeyboard(lang, transferMethods(), premiumViewService));
         premiumMetricsService.record(userId, PremiumEvent.Type.OPENED);
     }

@@ -74,7 +74,7 @@ class PremiumPaymentServiceTest {
 
         when(paymentRequests.findByStatusOrderByCreatedAtAsc(PremiumPaymentRequest.Status.PENDING))
                 .thenReturn(List.of(pending));
-        when(paymentRequests.findTop20ByOrderByIdDesc()).thenReturn(List.of(processed, pending));
+        when(paymentRequests.findTop20ByStatusNotOrderByIdDesc(PremiumPaymentRequest.Status.OPEN)).thenReturn(List.of(processed, pending));
 
         assertThat(service.pendingRequests()).containsExactly(pending);
         assertThat(service.recentRequests()).containsExactly(processed, pending);
